@@ -8,7 +8,7 @@ font=third_party/freeink-sdk/libs/font/FreeInkFont
 includes=(-Itest/host/stubs -Isrc -Iinclude -I"$sdk/include" -I"$sdk/third_party/expat"
   -I"$sdk/third_party/miniz" -I"$sdk/third_party/libunibreak" -I"$sdk/third_party/pngle"
   -I"$sdk/third_party/tjpgd" -I"$font/include" -I"$font/third_party/stb"
-  -Ithird_party/freeink-sdk/libs/ui/FreeInkUI/include)
+  -isystem third_party/freeink-sdk/libs/ui/FreeInkUI/include)
 objects=()
 reader_sanitize_flags=()
 if [[ ${PAGEPET_SANITIZE:-0} == 1 ]]; then

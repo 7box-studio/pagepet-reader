@@ -11,7 +11,7 @@ CPPFLAGS := -DPAGEPET_SIMULATOR=1 -DFREEINK_BOOK_SMALL=1 \
   -Itools/simulator/stubs -Itest/host/stubs -Isrc -Iinclude \
   -I$(SDK)/include -I$(SDK)/third_party/expat -I$(SDK)/third_party/miniz \
   -I$(SDK)/third_party/libunibreak -I$(SDK)/third_party/pngle -I$(SDK)/third_party/tjpgd \
-  -I$(FONT)/include -I$(FONT)/third_party/stb -I$(UI)/include -I$(PET)/include
+  -I$(FONT)/include -I$(FONT)/third_party/stb -isystem $(UI)/include -I$(PET)/include
 CXXFLAGS := -O0 -g -std=c++17 -Wall -Wextra -Werror -MMD -MP
 CFLAGS := -O1 -g -std=c99 -MMD -MP
 SOURCES := tools/simulator/runner.cpp src/BookFormat.cpp src/Storage.cpp src/TextReader.cpp src/ReaderChrome.cpp src/LibraryBrowser.cpp \
