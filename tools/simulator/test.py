@@ -182,12 +182,23 @@ def main():
             state, _ = key("battery 0 0")
             assert state["batteryKnown"] and state["battery"] == 0
 
+            state_file = card / ".pagepet/state.dat"
+            persisted = state_file.read_bytes()
+            last_page, _ = key("down")
+            assert last_page["screen"] == "reading" and last_page["page"] == 3
+            assert state_file.read_bytes() == persisted  # latest turn is still in memory
             key("card-off")
             state, _ = key("down")
             assert state["screen"] == "error"
+            for _ in range(2):
+                state, _ = key("ok")
+                assert state["screen"] == "error"
             key("card-on")
             state, _ = key("ok")
             assert state["screen"] == "reading"  # real retry/remount path
+            for field in ("book", "chapter", "page", "character"):
+                assert state[field] == last_page[field], (field, state[field], last_page[field])
+            assert state_file.read_bytes() != persisted
 
             before = state["character"]
             state, _ = key("ok")

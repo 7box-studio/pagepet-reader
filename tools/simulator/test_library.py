@@ -97,6 +97,8 @@ def main():
             for _ in range(8):
                 key("down")
             assert state["screen"] == "error"
+            key("ok")
+            assert state["screen"] == "error"
             key("card-on")
             key("ok")
             assert state["screen"] == "library" and state["libraryPath"] == "/"

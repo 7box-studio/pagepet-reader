@@ -72,7 +72,6 @@ uint32_t lastStateWriteMs = 0;
 bool wakePowerReleasePending = true;
 char errorText[64]{};
 char errorPath[sizeof(saved.path)]{};
-bool errorCanRetry = false;
 bool errorIsLibrary = false;
 size_t readingMenuSelection = 0;
 size_t contentsSelection = 0;
@@ -135,17 +134,13 @@ void drawChrome(Screen view) {
   } else if (view == Screen::Companion) hints.back = uiText(strings::Text::HintHome);
   else if (view == Screen::Error) {
     hints.back = uiText(strings::Text::HintHome);
-    if (errorCanRetry) hints.confirm = uiText(strings::Text::HintRetry);
+    if (errorPath[0]) hints.confirm = uiText(strings::Text::HintRetry);
   }
   chrome.draw(display, hints);
 }
 
-void showError(const char* message, bool canRetry = false, const char* path = nullptr) {
-  errorIsLibrary = false;
+void drawError(const char* message) {
   snprintf(errorText, sizeof(errorText), "%s", message);
-  errorCanRetry = canRetry && path != nullptr && path[0] != '\0';
-  if (errorCanRetry) snprintf(errorPath, sizeof(errorPath), "%s", path);
-  else errorPath[0] = '\0';
   screen = Screen::Error;
   if (!display.getFrameBuffer()) return;
   display.clearScreen();
@@ -154,6 +149,12 @@ void showError(const char* message, bool canRetry = false, const char* path = nu
   label(target, 24, 150, 740, errorText);
   drawChrome(Screen::Error);
   display.displayBuffer(freeink::FreeInkDisplay::HALF_REFRESH);
+}
+
+void showError(const char* message, const char* path = nullptr) {
+  errorIsLibrary = false;
+  snprintf(errorPath, sizeof(errorPath), "%s", path ? path : "");
+  drawError(message);
 }
 
 bool canResume() { return cardReady && saved.path[0] && card.exists(saved.path); }
@@ -259,7 +260,7 @@ void drawLibrary() {
 void showLibraryError(LibraryBrowser::Status status) {
   if (status == LibraryBrowser::Status::PathTooLong) showError(uiText(strings::Text::PathTooLong));
   else {
-    showError(uiText(strings::Text::FolderError), true, library.path());
+    showError(uiText(strings::Text::FolderError), library.path());
     errorIsLibrary = true;
   }
 }
@@ -318,15 +319,18 @@ void saveSettings() {
   }
 }
 
-void saveState(bool force = false) {
-  if (!cardReady || (screen != Screen::Reading && screen != Screen::ReadingSettings && screen != Screen::ReadingMenu &&
-                     screen != Screen::Contents)) return;
-  if (!force && millis() - lastStateWriteMs < 15000) return;
+void rememberReadingPosition() {
   saved.magic = STATE_MAGIC;
   saved.version = STATE_VERSION;
   saved.characterOffset = reader.characterOffset();
   saved.spine = reader.spine();
   snprintf(saved.path, sizeof(saved.path), "%s", reader.path());
+}
+
+void saveState(bool force = false) {
+  if (!cardReady || !saved.path[0] || (screen != Screen::Reading && screen != Screen::ReadingSettings &&
+                                       screen != Screen::ReadingMenu && screen != Screen::Contents)) return;
+  if (!force && millis() - lastStateWriteMs < 15000) return;
   saved.checksum = checksum(&saved, offsetof(SavedState, checksum));
   if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved))) lastStateWriteMs = millis();
 }
@@ -387,7 +391,7 @@ void openBook(const char* path) {
     const auto key = status == freeink::book::BookStatus::Encrypted ? strings::Text::EncryptedBook
                    : status == freeink::book::BookStatus::OutOfMemory ? strings::Text::BookTooComplex
                    : strings::Text::OpenError;
-    showError(uiText(key), true, absolute);
+    showError(uiText(key), absolute);
     return;
   }
   pet.beginSession(millis());
@@ -396,7 +400,7 @@ void openBook(const char* path) {
     char failedPath[sizeof(saved.path)]{};
     snprintf(failedPath, sizeof(failedPath), "%s", reader.path());
     reader.close();
-    showError(uiText(strings::Text::PageError), true, failedPath);
+    showError(uiText(strings::Text::PageError), failedPath);
     return;
   }
   petRenderedPage();
@@ -450,7 +454,7 @@ void drawContents(bool missing = false) {
     char title[128];
     uint8_t depth = 0;
     if (!reader.contentsEntry(i, title, sizeof(title), depth)) {
-      showError(uiText(strings::Text::PageError), true, reader.path());
+      showError(uiText(strings::Text::PageError), reader.path());
       return;
     }
     const int indent = (depth < 4 ? depth : 4) * 14;
@@ -463,7 +467,7 @@ void drawContents(bool missing = false) {
 
 bool renderReadingPage() {
   if (reader.render(display)) return true;
-  showError(uiText(strings::Text::PageError), true, reader.path());
+  showError(uiText(strings::Text::PageError), reader.path());
   return false;
 }
 
@@ -502,7 +506,7 @@ bool applyTextSize() {
   snprintf(path, sizeof(path), "%s", reader.path());
   reader.close();
   if (!reader.open(card, display, path, offset, display.getDisplayHeight(), display.getDisplayWidth(), pendingTextSize, spine)) {
-    showError(uiText(strings::Text::OpenError), true, path);
+    showError(uiText(strings::Text::OpenError), path);
     return false;
   }
   textSize = pendingTextSize;
@@ -513,7 +517,7 @@ bool applyTextSize() {
     char failedPath[sizeof(saved.path)]{};
     snprintf(failedPath, sizeof(failedPath), "%s", reader.path());
     reader.close();
-    showError(uiText(strings::Text::PageError), true, failedPath);
+    showError(uiText(strings::Text::PageError), failedPath);
     return false;
   }
   saveState(true);
@@ -532,19 +536,20 @@ void closeBook() {
 }
 
 void retryError() {
-  char path[sizeof(errorPath)]{};
-  snprintf(path, sizeof(path), "%s", errorPath);
-  const bool retryLibrary = errorIsLibrary;
-  errorCanRetry = false;
+  // The last displayed page may be newer than the state reloaded on mount.
+  const SavedState position = saved;
   reader.close();
   card.shutdown();
-  cardReady = false;
   if (!mountCard()) {
-    showError(uiText(strings::Text::NoCard));
+    drawError(uiText(strings::Text::NoCard));
     return;
   }
-  if (retryLibrary) openLibrary();
-  else openBook(path);
+  if (errorIsLibrary) {
+    openLibrary();
+  } else {
+    if (strcmp(position.path, errorPath) == 0) saved = position;
+    openBook(errorPath);
+  }
 }
 
 void drawCompanion() {
@@ -592,7 +597,10 @@ void enterSleep() {
 void setup() {
   Serial.begin(115200);
   input.begin();
-  reader.setRenderCallback([] { drawChrome(screen); });
+  reader.setRenderCallback([] {
+    if (screen == Screen::Reading) rememberReadingPosition();
+    drawChrome(screen);
+  });
   reader.setBuildCallback([] {
     display.clearScreen();
     auto target = canvas();
@@ -678,19 +686,19 @@ void loop() {
       const auto move = reader.previous(display);
       if (move == TextReader::Move::Error || (move == TextReader::Move::Moved && !reader.render(display))) {
         saveState(true);
-        showError(uiText(strings::Text::PageError), true, reader.path());
+        showError(uiText(strings::Text::PageError), reader.path());
       }
       saveState();
     } else if (nextReleased()) {
       const auto move = reader.next(display);
       if (move == TextReader::Move::Error) {
         saveState(true);
-        showError(uiText(strings::Text::PageError), true, reader.path());
+        showError(uiText(strings::Text::PageError), reader.path());
       } else if (move == TextReader::Move::Moved) {
         if (reader.render(display)) petRenderedPage();
         else {
           saveState(true);
-          showError(uiText(strings::Text::PageError), true, reader.path());
+          showError(uiText(strings::Text::PageError), reader.path());
         }
         saveState();
       }
@@ -722,7 +730,7 @@ void loop() {
           if (readingMenuSelection >= reader.noteCount()) readingMenuSelection = 0;
           drawReadingMenu(true);
         } else {
-          showError(uiText(strings::Text::PageError), true, reader.path());
+          showError(uiText(strings::Text::PageError), reader.path());
         }
       }
     }
@@ -745,18 +753,18 @@ void loop() {
       } else if (result == TextReader::JumpResult::Missing) {
         drawContents(true);
       } else {
-        showError(uiText(strings::Text::PageError), true, reader.path());
+        showError(uiText(strings::Text::PageError), reader.path());
       }
     }
   } else if (screen == Screen::Note) {
     if (input.wasReleased(InputManager::BTN_BACK)) {
       screen = Screen::Reading;
       if (reader.returnFromNote(display)) renderReadingPage();
-      else showError(uiText(strings::Text::PageError), true, reader.path());
+      else showError(uiText(strings::Text::PageError), reader.path());
     } else if (previousReleased() || nextReleased()) {
       const auto move = nextReleased() ? reader.next(display) : reader.previous(display);
       if (move == TextReader::Move::Moved) renderReadingPage();
-      else if (move == TextReader::Move::Error) showError(uiText(strings::Text::PageError), true, reader.path());
+      else if (move == TextReader::Move::Error) showError(uiText(strings::Text::PageError), reader.path());
     }
   } else if (screen == Screen::ReadingSettings) {
     if (input.wasReleased(InputManager::BTN_BACK)) {
@@ -770,7 +778,7 @@ void loop() {
       applyTextSize();
     }
   } else if (screen == Screen::Error) {
-    if (input.wasReleased(InputManager::BTN_CONFIRM) && errorCanRetry) {
+    if (input.wasReleased(InputManager::BTN_CONFIRM) && errorPath[0]) {
       retryError();
     } else if (input.wasReleased(InputManager::BTN_BACK)) {
       reader.close();
