@@ -22,7 +22,7 @@ This is an early development build. It currently provides:
 - Two text sizes with a preview before applying; the current position is retained when pages are rebuilt.
 - Sleep through the power button.
 - Battery icon, percentage and charging marker on every screen, including reading. The X3 gauge is sampled at most every 30 seconds when drawing; no timer refreshes the e-ink just to update battery text. Failed reads keep the last good percentage; before the first good sample, the label is `--%`.
-- Contextual front-button labels in four bottom boxes and edge-button hints, following Crosspoint's X3 layout.
+- Contextual labels for the four front buttons and arrows beside the side buttons.
 - Retry and return-home actions on book, page, and cache errors.
 
 The interface defaults to **English**. To switch to Russian, select **Language: English** on the home screen with Up/Down and press Confirm. The choice is saved on microSD. Select **Язык: Русский** the same way to switch back.

@@ -21,7 +21,7 @@ void buttonHint(ui::DisplayTarget& target, int16_t x, const char* label) {
 }
 
 void sideHint(ui::DisplayTarget& target, bool next) {
-  // Crosspoint's X3 edge-button position, fitted inside our 26px text margins.
+  // Keep the side-button arrow inside the display margin.
   const int16_t x = next ? target.logicalWidth() - 24 : 4;
   constexpr int16_t y = 155;
   target.fill({x, y, 20, 80}, ui::Paint::solid(ui::Color::White));
@@ -75,7 +75,7 @@ void ReaderChrome::draw(freeink::FreeInkDisplay& display, const ReaderButtonHint
   ui::Frame<1> frame(target, device, input, interactions);
   ui::batteryIndicator(frame, batteryRect, props);
 
-  // Same four front-key columns as Crosspoint on the 528px X3 panel.
+  // Align the labels with the X3's four front buttons.
   buttonHint(target, 38, hints.back);
   buttonHint(target, 154, hints.confirm);
   buttonHint(target, 268, hints.previous);
