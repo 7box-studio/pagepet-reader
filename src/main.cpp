@@ -21,6 +21,7 @@
 #include "ReadingState.h"
 #include "ReaderChrome.h"
 #include "LibraryBrowser.h"
+#include "PetCalendar.h"
 
 namespace {
 namespace ui = freeink::ui;
@@ -60,8 +61,31 @@ TextReader reader;
 ReaderChrome chrome;
 LibraryBrowser library;
 companion::CompanionEngine pet;
+freeink::Rtc petRtc;
+constexpr size_t PET_BASE_BYTES = companion::CompanionEngine::kRecordSize;
+constexpr size_t PET_BYTES = PET_BASE_BYTES + 4 * sizeof(uint32_t);
+uint64_t petHistory = 0;
+uint32_t equippedAccessory = 0;
+bool petJournalDirty = false;
+constexpr unsigned PET_DAILY_PAGES = 5;  // CompanionEngine's daily qualification threshold.
+struct Accessory {
+  strings::Text name;
+  unsigned pages;
+};
+constexpr Accessory accessories[] = {
+    {strings::Text::PetAccessoryNone, 0}, {strings::Text::PetAccessoryLantern, 5},
+    {strings::Text::PetAccessoryBook, 20}, {strings::Text::PetAccessoryGlasses, 50},
+};
+constexpr size_t accessoryCount = sizeof(accessories) / sizeof(accessories[0]);
+size_t petSelection = 0;
+size_t accessorySelection = 0;
+petCalendar::Date pendingDate{};
+size_t dateField = 0;
 
-enum class Screen : uint8_t { Home, Library, Reading, ReadingSettings, ReadingMenu, Contents, Note, Companion, Error };
+enum class Screen : uint8_t {
+  Home, Library, Reading, ReadingSettings, ReadingMenu, Contents, Note, Companion, Calendar,
+  Accessories, PetClock, Error
+};
 Screen screen = Screen::Home;
 bool cardReady = false;
 size_t selection = LibraryItem;
@@ -132,8 +156,16 @@ void drawChrome(Screen view) {
   } else if (view == Screen::ReadingSettings) {
     hints = {uiText(strings::Text::HintRead), uiText(strings::Text::HintApply),
              uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true};
-  } else if (view == Screen::Companion) hints.back = uiText(strings::Text::HintHome);
-  else if (view == Screen::Error) {
+  } else if (view == Screen::Companion || view == Screen::Accessories || view == Screen::PetClock) {
+    hints = {uiText(view == Screen::Companion ? strings::Text::HintHome :
+                    view == Screen::PetClock ? strings::Text::HintBack : strings::Text::Companion),
+             uiText(view == Screen::PetClock ? (dateField == 4 ? strings::Text::HintApply : strings::Text::HintNext) :
+                    view == Screen::Accessories ? strings::Text::HintApply : strings::Text::HintOpen),
+             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true};
+  } else if (view == Screen::Calendar) {
+    hints.back = uiText(strings::Text::Companion);
+    hints.confirm = uiText(strings::Text::PetClock);
+  } else if (view == Screen::Error) {
     hints.back = uiText(strings::Text::HintHome);
     if (errorPath[0]) hints.confirm = uiText(strings::Text::HintRetry);
   }
@@ -353,21 +385,51 @@ void saveState(bool force = false) {
   if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved))) lastStateWriteMs = millis();
 }
 
-void loadPet() {
-  uint8_t bytes[companion::CompanionEngine::kRecordSize];
-  FsFile file = card.open(PET_PATH, O_RDONLY);
-  if (file && file.size() == sizeof(bytes) && file.read(bytes, sizeof(bytes)) == sizeof(bytes) &&
-      pet.decode(bytes, sizeof(bytes))) return;
-  FsFile backup = card.open("/.pagepet/pet.dat.bak", O_RDONLY);
-  if (backup && backup.size() == sizeof(bytes) && backup.read(bytes, sizeof(bytes)) == sizeof(bytes)) {
-    if (!pet.decode(bytes, sizeof(bytes))) Serial.printf("[pet] invalid state\n");
+bool readPet(const char* path) {
+  uint8_t bytes[PET_BYTES];
+  FsFile file = card.open(path, O_RDONLY);
+  if (!file) return false;
+  const size_t size = file.size();
+  if ((size != PET_BASE_BYTES && size != PET_BYTES) ||
+      file.read(bytes, size) != static_cast<int32_t>(size)) return false;
+  uint32_t journal[4]{};
+  if (size == PET_BYTES) {
+    memcpy(journal, bytes + PET_BASE_BYTES, sizeof(journal));
+    if (journal[3] != checksum(bytes, PET_BYTES - sizeof(uint32_t))) return false;
   }
+  if (!pet.decode(bytes, PET_BASE_BYTES)) return false;
+  petHistory = static_cast<uint64_t>(journal[1]) << 32 | journal[0];
+  if (size == PET_BASE_BYTES && pet.state().last_qualified_day >= 0 && pet.state().streak_days) {
+    const unsigned days = pet.state().streak_days > 64 ? 64 : pet.state().streak_days;
+    petHistory = UINT64_MAX >> (64 - days);
+  }
+  equippedAccessory = journal[2] < accessoryCount ? journal[2] : 0;
+  petJournalDirty = false;
+  return true;
 }
 
-void savePet() {
-  if (!pet.dirty() || !cardReady) return;
-  uint8_t bytes[companion::CompanionEngine::kRecordSize];
-  if (pet.encode(bytes, sizeof(bytes)) && writeAtomic(card, PET_PATH, bytes, sizeof(bytes))) pet.markFlushed();
+void loadPet() {
+  if (!readPet(PET_PATH)) readPet("/.pagepet/pet.dat.bak");
+}
+
+bool savePet() {
+  if (!pet.dirty() && !petJournalDirty) return true;
+  if (!cardReady) return false;
+  uint8_t bytes[PET_BYTES];
+  if (!pet.encode(bytes, PET_BASE_BYTES)) return false;
+  uint32_t journal[] = {static_cast<uint32_t>(petHistory), static_cast<uint32_t>(petHistory >> 32),
+                        equippedAccessory};
+  memcpy(bytes + PET_BASE_BYTES, journal, sizeof(journal));
+  const uint32_t crc = checksum(bytes, PET_BYTES - sizeof(uint32_t));
+  memcpy(bytes + PET_BYTES - sizeof(crc), &crc, sizeof(crc));
+  if (!writeAtomic(card, PET_PATH, bytes, sizeof(bytes))) return false;
+  pet.markFlushed();
+  petJournalDirty = false;
+  return true;
+}
+
+int32_t petDay(petCalendar::Date& date) {
+  return petRtc.now(date) ? petCalendar::civilDay(date) : -1;
 }
 
 void petRenderedPage() {
@@ -375,11 +437,23 @@ void petRenderedPage() {
   event.book_id = bookIdFor(reader.path());
   event.page_index = reader.progressPage();
   event.monotonic_ms = millis();
-  event.local_day = -1;
-  event.local_hour = 255;
-  event.weekday = 255;
+  petCalendar::Date date;
+  event.local_day = petDay(date);
+  event.clock_trusted = event.local_day >= 0;
+  if (event.clock_trusted) {
+    // The RTC stores local time with no timezone data.
+    event.unix_seconds = static_cast<uint32_t>(event.local_day) * 86400u +
+                         date.hour * 3600u + date.minute * 60u + date.second;
+    event.local_hour = date.hour;
+    event.weekday = petCalendar::weekday(event.local_day);
+  }
+  const int32_t previousDay = pet.state().last_qualified_day;
   pet.onPageTurn(event);
-  if (pet.flushDue(event.monotonic_ms)) savePet();
+  if (pet.state().last_qualified_day > previousDay) {
+    petHistory = petCalendar::recordDay(petHistory, previousDay, pet.state().last_qualified_day);
+    petJournalDirty = true;
+  }
+  if (petJournalDirty || pet.flushDue(event.monotonic_ms)) savePet();
 }
 
 bool mountCard() {
@@ -582,6 +656,29 @@ void retryError() {
   }
 }
 
+void drawAccessory(ui::DisplayTarget& target, uint32_t accessory, int16_t x, int16_t y) {
+  const auto ink = ui::Paint::solid(ui::Color::Black);
+  if (accessory == 1) {
+    target.stroke({static_cast<int16_t>(x + 14), y, 14, 10}, ink, 2);
+    target.fill({static_cast<int16_t>(x + 6), static_cast<int16_t>(y + 13), 30, 5}, ink);
+    target.stroke({static_cast<int16_t>(x + 10), static_cast<int16_t>(y + 17), 22, 23}, ink, 2);
+    target.fill({static_cast<int16_t>(x + 19), static_cast<int16_t>(y + 26), 4, 7}, ink);
+    target.fill({static_cast<int16_t>(x + 6), static_cast<int16_t>(y + 40), 30, 4}, ink);
+  } else if (accessory == 2) {
+    target.stroke({x, static_cast<int16_t>(y + 14), 42, 29}, ink, 2);
+    target.line({static_cast<int16_t>(x + 21), static_cast<int16_t>(y + 14)},
+                 {static_cast<int16_t>(x + 21), static_cast<int16_t>(y + 42)}, 2, ink);
+    target.fill({static_cast<int16_t>(x + 5), static_cast<int16_t>(y + 22), 11, 2}, ink);
+    target.fill({static_cast<int16_t>(x + 26), static_cast<int16_t>(y + 22), 11, 2}, ink);
+  } else if (accessory == 3) {
+    const int16_t lenses[] = {x, static_cast<int16_t>(x + 24)};
+    for (int16_t lens : lenses) {
+      target.stroke({lens, static_cast<int16_t>(y + 18), 18, 18}, ink, 2, 8);
+    }
+    target.fill({static_cast<int16_t>(x + 18), static_cast<int16_t>(y + 25), 6, 2}, ink);
+  }
+}
+
 void drawCompanion() {
   screen = Screen::Companion;
   display.clearScreen();
@@ -594,6 +691,7 @@ void drawCompanion() {
   target.bitmap({spriteX, 70, dragon_art::kWidth, dragon_art::kHeight},
                 {dragon_art::kBitmap, dragon_art::kWidth, dragon_art::kHeight,
                  ui::BitmapFormat::Mask1, true}, ui::BitmapMode::Center);
+  drawAccessory(target, equippedAccessory, 406, 244);
   const int contentWidth = target.logicalWidth() - 48;
   char progress[64];
   snprintf(progress, sizeof(progress), uiText(strings::Text::PagesRead),
@@ -608,8 +706,128 @@ void drawCompanion() {
   snprintf(progress, sizeof(progress), uiText(strings::Text::SessionPages),
            static_cast<unsigned>(pet.state().session_pages));
   label(target, 24, 448, contentWidth, progress, ui::TextAlign::Center);
+  const strings::Text actions[] = {strings::Text::PetCalendar, strings::Text::PetAccessories};
+  for (size_t i = 0; i < 2; ++i) {
+    const int16_t y = 514 + i * 74;
+    if (petSelection == i) focusRow(target, y, 58);
+    label(target, 48, y + 13, 428, uiText(actions[i]));
+  }
   drawChrome(Screen::Companion);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
+unsigned activeStreak(int32_t today) {
+  const auto& state = pet.state();
+  return today >= 0 && state.last_qualified_day >= 0 && today >= state.last_qualified_day &&
+                 today - state.last_qualified_day <= 1 ? state.streak_days : 0;
+}
+
+void drawCalendar() {
+  screen = Screen::Calendar;
+  display.clearScreen();
+  auto target = canvas();
+  screenTitle(target, uiText(strings::Text::PetCalendar));
+  petCalendar::Date date;
+  const int32_t today = petDay(date);
+  if (today < 0) {
+    ui::TextStyle help{};
+    help.maxLines = 3;
+    target.text({40, 132, 448, 130}, uiText(strings::Text::PetDateMissing), help);
+  } else {
+    const auto ink = ui::Paint::solid(ui::Color::Black);
+    char text[64];
+    snprintf(text, sizeof(text), "%02u.%04u", date.month, date.year);
+    label(target, 40, 106, 448, text, ui::TextAlign::Center);
+    const char* const weekdaysEn[] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
+    const char* const weekdaysRu[] = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
+    const auto weekdays = language == strings::Language::Russian ? weekdaysRu : weekdaysEn;
+    for (unsigned i = 0; i < 7; ++i) {
+      smallLabel(target, 34 + i * 66, 164, 64, weekdays[i], ui::TextAlign::Center);
+    }
+    const int32_t firstDay = today - date.day + 1;
+    const unsigned firstColumn = petCalendar::weekday(firstDay);
+    for (unsigned day = 1; day <= petCalendar::monthDays(date.year, date.month); ++day) {
+      const unsigned index = firstColumn + day - 1;
+      const int16_t x = 34 + (index % 7) * 66;
+      const int16_t y = 210 + (index / 7) * 52;
+      const bool done = petCalendar::completed(petHistory, pet.state().last_qualified_day, firstDay + day - 1);
+      if (day == date.day) target.stroke({x, y, 64, 46}, ink, 1);
+      if (done) target.fill({static_cast<int16_t>(x + 11), static_cast<int16_t>(y + 3), 42, 40}, ink, 18);
+      ui::TextStyle number{};
+      number.align = ui::TextAlign::Center;
+      number.color = done ? ui::Color::White : ui::Color::Black;
+      snprintf(text, sizeof(text), "%u", day);
+      target.text({x, static_cast<int16_t>(y + 9), 64, 30}, text, number);
+    }
+    snprintf(text, sizeof(text), uiText(strings::Text::PetStreak), activeStreak(today));
+    label(target, 40, 541, 448, text);
+    const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
+    snprintf(text, sizeof(text), uiText(strings::Text::PetDayProgress),
+             pages > PET_DAILY_PAGES ? PET_DAILY_PAGES : pages, PET_DAILY_PAGES);
+    smallLabel(target, 40, 586, 448, text);
+    smallLabel(target, 40, 625, 448, uiText(strings::Text::PetCalendarLegend));
+  }
+  drawChrome(screen);
+  display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
+void drawAccessories(bool saveFailed = false) {
+  screen = Screen::Accessories;
+  display.clearScreen();
+  auto target = canvas();
+  screenTitle(target, uiText(strings::Text::PetAccessories));
+  for (size_t i = 0; i < accessoryCount; ++i) {
+    const int16_t y = 116 + i * 108;
+    if (accessorySelection == i) focusRow(target, y, 92);
+    drawAccessory(target, i, 432, y + 18);
+    label(target, 48, y + 10, 370, uiText(accessories[i].name));
+    if (equippedAccessory == i) {
+      smallLabel(target, 48, y + 48, 370, uiText(strings::Text::PetAccessoryEquipped));
+    } else if (pet.state().valid_pages < accessories[i].pages) {
+      char requirement[64];
+      snprintf(requirement, sizeof(requirement), uiText(strings::Text::PetAccessoryUnlock), accessories[i].pages);
+      smallLabel(target, 48, y + 48, 370, requirement);
+    }
+  }
+  if (saveFailed) smallLabel(target, 40, 602, 448, uiText(strings::Text::PetAccessoryError));
+  drawChrome(screen);
+  display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
+void drawPetClock(bool failed = false) {
+  screen = Screen::PetClock;
+  display.clearScreen();
+  auto target = canvas();
+  screenTitle(target, uiText(strings::Text::PetClock));
+  const strings::Text fields[] = {strings::Text::PetClockYear, strings::Text::PetClockMonth,
+                                 strings::Text::PetClockDay, strings::Text::PetClockHour,
+                                 strings::Text::PetClockMinute};
+  const unsigned values[] = {pendingDate.year, pendingDate.month, pendingDate.day,
+                             pendingDate.hour, pendingDate.minute};
+  for (size_t i = 0; i < 5; ++i) {
+    const int16_t y = 118 + i * 79;
+    if (i == dateField) focusRow(target, y, 60);
+    char value[12];
+    snprintf(value, sizeof(value), "%02u", values[i]);
+    label(target, 48, y + 13, 290, uiText(fields[i]));
+    label(target, 342, y + 13, 130, value, ui::TextAlign::Right);
+  }
+  if (failed) smallLabel(target, 40, 551, 448, uiText(strings::Text::PetClockError));
+  drawChrome(screen);
+  display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
+void adjustPetClock(int step) {
+  const auto wrap = [step](int value, int min, int max) {
+    return min + (value - min + step + (max - min + 1)) % (max - min + 1);
+  };
+  if (dateField == 0) pendingDate.year = wrap(pendingDate.year, petCalendar::firstYear, petCalendar::lastYear);
+  else if (dateField == 1) pendingDate.month = wrap(pendingDate.month, 1, 12);
+  const unsigned days = petCalendar::monthDays(pendingDate.year, pendingDate.month);
+  if (pendingDate.day > days) pendingDate.day = days;
+  if (dateField == 2) pendingDate.day = wrap(pendingDate.day, 1, days);
+  else if (dateField == 3) pendingDate.hour = wrap(pendingDate.hour, 0, 23);
+  else if (dateField == 4) pendingDate.minute = wrap(pendingDate.minute, 0, 59);
 }
 
 void enterSleep() {
@@ -645,6 +863,7 @@ void setup() {
     Serial.printf("[boot] framebuffer unavailable\n");
     return;
   }
+  petRtc.begin();
   mountCard();
   drawHome();
   Serial.printf("[boot] free=%u largest=%u\n", static_cast<unsigned>(ESP.getFreeHeap()),
@@ -672,8 +891,10 @@ void loop() {
         language = language == strings::Language::English ? strings::Language::Russian : strings::Language::English;
         saveSettings();
         drawHome();
-      } else if (selection == PetItem) drawCompanion();
-      else if (selection == LibraryItem) openLibrary();
+      } else if (selection == PetItem) {
+        petSelection = 0;
+        drawCompanion();
+      } else if (selection == LibraryItem) openLibrary();
       else if (canResume()) openBook(saved.path);
     } else if (input.wasReleased(InputManager::BTN_BACK) && canResume()) openBook(saved.path);
   } else if (screen == Screen::Library) {
@@ -806,6 +1027,61 @@ void loop() {
       drawReadingSettings();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
       applyTextSize();
+    }
+  } else if (screen == Screen::Companion) {
+    if (input.wasReleased(InputManager::BTN_BACK)) drawHome();
+    else if (previousReleased() || nextReleased()) {
+      petSelection = 1 - petSelection;
+      drawCompanion();
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      if (petSelection == 0) drawCalendar();
+      else {
+        accessorySelection = equippedAccessory;
+        drawAccessories();
+      }
+    }
+  } else if (screen == Screen::Calendar) {
+    if (input.wasReleased(InputManager::BTN_BACK)) drawCompanion();
+    else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      if (petDay(pendingDate) < 0) pendingDate = {2026, 1, 1, 12, 0, 0, 0};
+      pendingDate.second = 0;
+      dateField = 0;
+      drawPetClock();
+    }
+  } else if (screen == Screen::PetClock) {
+    if (input.wasReleased(InputManager::BTN_BACK)) drawCalendar();
+    else if (previousReleased() || nextReleased()) {
+      adjustPetClock(previousReleased() ? 1 : -1);
+      drawPetClock();
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      if (dateField < 4) {
+        ++dateField;
+        drawPetClock();
+      } else {
+        const int32_t day = petCalendar::civilDay(pendingDate);
+        pendingDate.weekday = (petCalendar::weekday(day) + 1) % 7;
+        if (petRtc.set(pendingDate) && petDay(pendingDate) == day) drawCalendar();
+        else drawPetClock(true);
+      }
+    }
+  } else if (screen == Screen::Accessories) {
+    if (input.wasReleased(InputManager::BTN_BACK)) drawCompanion();
+    else if (previousReleased() || nextReleased()) {
+      accessorySelection = nextReleased() ? (accessorySelection + 1) % accessoryCount
+                                          : (accessorySelection + accessoryCount - 1) % accessoryCount;
+      drawAccessories();
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM) && accessorySelection != equippedAccessory &&
+               pet.state().valid_pages >= accessories[accessorySelection].pages) {
+      const uint32_t previous = equippedAccessory;
+      const bool wasDirty = petJournalDirty;
+      equippedAccessory = accessorySelection;
+      petJournalDirty = true;
+      if (savePet()) drawCompanion();
+      else {
+        equippedAccessory = previous;
+        petJournalDirty = wasDirty;
+        drawAccessories(true);
+      }
     }
   } else if (screen == Screen::Error) {
     if (input.wasReleased(InputManager::BTN_CONFIRM) && errorPath[0]) {

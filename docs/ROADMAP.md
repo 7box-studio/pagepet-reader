@@ -34,9 +34,16 @@ Done when the selected approach preserves ordinary page-turn responsiveness and 
 
 Confirm opens the current page’s note list, and Back returns from a note to the source page. The simulator covers same-file and separate-file notes, multiple notes, pagination, missing targets, and resume after sleep. Verify these scenarios on the X3.
 
-## PagePet rule
+## 5. Develop PagePet
 
-PagePet progresses through reading without daily tasks, page popups, or mandatory care. Its screen is entered voluntarily from Home. Reading and position saving continue if companion state fails.
+PagePet has a monthly reading calendar, a five-page daily goal and a wardrobe with a reading lantern, pocket book and round glasses. The goal is optional and visible from PagePet. Reading and position saving continue if companion state fails.
+
+1. Validate the clock, day rollover, interrupted saves and accessory legibility on both X3 panel variants.
+2. Add month browsing and a best-streak record. Keep completed days visible after a streak ends.
+3. Prototype a bookmark that can protect one missed day. Earn it through reading, limit how many can be held, and give protected days their own calendar mark.
+4. Add a wool scarf, a tiny satchel and a reading nook. Try cosmetic unlocks for lifetime reading and books finished.
+
+Keep progress on the card. Show rewards and goals inside PagePet, with no interruptions while reading or mandatory care.
 
 ## Release gate
 

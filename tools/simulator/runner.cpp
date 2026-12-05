@@ -35,6 +35,9 @@ const char* screenName() {
     case Screen::Note: return "note";
     case Screen::ReadingSettings: return "settings";
     case Screen::Companion: return "companion";
+    case Screen::Calendar: return "calendar";
+    case Screen::Accessories: return "accessories";
+    case Screen::PetClock: return "pet-clock";
     case Screen::Error: return "error";
   }
   return "unknown";
@@ -72,6 +75,8 @@ void emitFrame() {
     std::cout << "{\"name\":" << jsonString(entry->name)
               << ",\"folder\":" << (entry->directory ? "true" : "false") << '}';
   }
+  petCalendar::Date date;
+  const int32_t today = petDay(date);
   std::cout << ']'
             << ",\"book\":" << jsonString(reader.path())
             << ",\"chapter\":" << reader.spine() << ",\"chapters\":" << reader.spineCount()
@@ -81,6 +86,11 @@ void emitFrame() {
             << ",\"textSize\":" << static_cast<unsigned>(textSize)
             << ",\"progressPage\":" << reader.progressPage()
             << ",\"petPages\":" << pet.state().valid_pages
+            << ",\"petAccessory\":" << equippedAccessory
+            << ",\"petStreak\":" << activeStreak(today)
+            << ",\"petDayPages\":" << pet.state().day_pages
+            << ",\"petQualifiedDay\":" << pet.state().last_qualified_day
+            << ",\"petHistory\":" << jsonString(std::to_string(petHistory).c_str())
             << ",\"refreshes\":" << display.refreshes
             << ",\"builds\":" << display.loans
             << ",\"sourceReads\":" << hostsd::sourceReads
@@ -138,6 +148,10 @@ int main(int argc, char** argv) {
     if (command == "card-off") hostsd::online = false;
     else if (command == "card-on") hostsd::online = true;
     else if (command == "advance") hostMillis += 30000;
+    else if (command.rfind("clock ", 0) == 0) {
+      setenv("PAGEPET_SIM_CLOCK", command.c_str() + 6, 1);
+      if (!sleeping && screen == Screen::Calendar) drawCalendar();
+    }
     else if (command.rfind("battery ", 0) == 0 || command == "battery-fail") {
       unsigned percentage = 0, charging = 0;
       if (command == "battery-fail") {

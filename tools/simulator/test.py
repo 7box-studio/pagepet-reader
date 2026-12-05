@@ -134,6 +134,93 @@ def test_contents(binary):
             backend.close()
 
 
+def test_pet_calendar(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-calendar-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("A dragon found another book.\n" * 2000, encoding="utf-8")
+        backend = Backend(binary, card, env=dict(os.environ, PAGEPET_SIM_CLOCK="unset"))
+        try:
+            backend.ready()
+
+            def key(command):
+                backend.send(command)
+                return backend.ready()
+
+            def read_pages(count):
+                for _ in range(count):
+                    key("advance")
+                    state, _ = key("down")
+                    assert state["screen"] == "reading"
+                return state
+
+            key("down")
+            assert key("ok")[0]["screen"] == "companion"
+            state, no_clock = key("ok")
+            assert state["screen"] == "calendar" and state["petStreak"] == 0
+            assert key("ok")[0]["screen"] == "pet-clock"
+            key("up")
+            for _ in range(4):
+                assert key("ok")[0]["screen"] == "pet-clock"
+            key("up")
+            state, configured = key("ok")
+            assert state["screen"] == "calendar" and no_clock != configured
+            key("clock 2028-02-29T23:56")
+            key("back")
+            key("down")
+            assert key("ok")[0]["screen"] == "accessories"
+            key("down")
+            assert key("ok")[0]["petAccessory"] == 0  # locked
+            key("back")
+            key("back")
+            key("up")
+            assert key("ok")[0]["screen"] == "library"
+            assert key("ok")[0]["screen"] == "reading"
+            assert read_pages(4)["petDayPages"] == 4
+            assert key("power")[0]["sleeping"]
+            assert key("power")[0]["screen"] == "home"
+            assert key("back")[0]["screen"] == "reading"
+            state = read_pages(1)
+            assert (state["petStreak"], state["petHistory"]) == (1, "1")
+            first_day = state["petQualifiedDay"]
+            key("clock 2028-03-01T00:01")
+            state = read_pages(5)
+            assert state["petQualifiedDay"] == first_day + 1
+            assert (state["petStreak"], state["petHistory"]) == (2, "3")
+            key("back")
+            key("back")
+            key("down")
+            key("down")
+            assert key("ok")[0]["screen"] == "companion"
+            state, calendar = key("ok")
+            assert state["screen"] == "calendar" and state["petStreak"] == 2
+            save_png(calendar, Path("/tmp/pagepet-calendar.png"))
+            key("back")
+            key("down")
+            state, wardrobe = key("ok")
+            assert state["screen"] == "accessories"
+            save_png(wardrobe, Path("/tmp/pagepet-accessories.png"))
+            key("down")
+            assert key("ok")[0]["petAccessory"] == 1
+            state, _ = key("restart")
+            assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (1, 2, "3")
+            key("clock 2028-03-03T12:00")
+            assert key("back")[0]["petStreak"] == 0
+            state = read_pages(5)
+            assert (state["petStreak"], state["petHistory"]) == (1, "13")
+            key("back")
+            record = card / ".pagepet/pet.dat"
+            record.rename(record.with_suffix(".dat.bak"))
+            state, _ = key("restart")
+            assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (1, 1, "13")
+            # The original engine record remains readable after an upgrade.
+            backup = record.with_suffix(".dat.bak")
+            backup.write_bytes(backup.read_bytes()[:38])
+            state, _ = key("restart")
+            assert (state["petPages"], state["petStreak"], state["petHistory"]) == (15, 1, "1")
+        finally:
+            backend.close()
+
+
 def main():
     binary = Path(".cache/simulator/pagepet-simulator").resolve()
     with tempfile.TemporaryDirectory(prefix="pagepet-simulator-") as folder:
@@ -300,7 +387,8 @@ def main():
             backend.close()
     test_footnotes(binary)
     test_contents(binary)
-    print("Simulator application checks passed: EPUB contents and footnotes, front/side buttons, battery/charging/failures, EPUB/TXT, settings, resume, sleep, SD retry and PagePet.")
+    test_pet_calendar(binary)
+    print("Simulator application checks passed: EPUB/TXT, buttons, battery, settings, resume, sleep, SD retry, PagePet calendar, streak and accessories.")
 
 
 if __name__ == "__main__":

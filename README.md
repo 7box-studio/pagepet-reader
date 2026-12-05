@@ -18,6 +18,7 @@ This is an early development build. It currently provides:
 - Saved reading positions for individual books and a Resume row for the last book.
 - A separate folder-based library, PagePet screen, and English/Russian interface switch, all operated by buttons.
 - A monochrome dragon on the optional PagePet screen, drawn from an 8 KB flash-resident sprite without an extra image buffer.
+- A local reading calendar, daily streak, and unlockable accessories for the dragon.
 - Two text sizes with a preview before applying; the current position is retained when pages are rebuilt.
 - Sleep through the power button.
 - Battery icon, percentage and charging marker on every screen, including reading. The X3 gauge is sampled at most every 30 seconds when drawing; no timer refreshes the e-ink just to update battery text. Failed reads keep the last good percentage; before the first good sample, the label is `--%`.
@@ -64,6 +65,14 @@ EPUB uses the existing FreeInkBook streaming engine. First open creates a contai
 Reading positions store the chapter and character offset and survive text-size changes. Existing TXT saves are migrated automatically. Replacing an EPUB at the same path invalidates pages using its ZIP directory, including entry CRCs.
 
 The small-memory profile uses a 112 KiB temporary build buffer, a catalog capped at 64 KiB, and 32 + 20 KiB for the current chapter index and page. Builds also borrow the existing framebuffer; build and reading buffers do not coexist. PNG/JPEG images use a separate temporary 96 KiB budget only on illustrated pages; images exceeding available memory or using unsupported formats may be omitted. XML/image library allocations and system memory are additional to these arena budgets. Oversized catalogs or chapters fail through the retry/Home screen. DRM, embedded fonts, full browser CSS, and fixed-layout fidelity are not supported yet. The contents list uses the EPUB navigation document or NCX and reads up to eight rows at a time from the SD catalog. Superscript links can open notes in the same or a separate XHTML file. Sleep and restart resume the source page, and viewing notes does not advance PagePet.
+
+## PagePet
+
+Open **PagePet → Reading calendar** to see this month. Five credited forward page turns on a local date mark it complete. PagePet credits a turn after spending 15 seconds to 5 minutes on the preceding page. The current streak includes consecutive completed days and stays active through the following day while it is still possible to reach its goal.
+
+If the calendar asks for the date, open **Clock**. Use Up/Down to change a field and Confirm to move to the next field and save. Set the X3 clock to local time. Reading still earns XP and accessory unlocks when the clock is unavailable.
+
+The reading lantern, pocket book and round glasses unlock after 5, 20 and 50 credited pages. Open **PagePet → Accessories** and confirm an available item to display it beside the dragon. PagePet progress, calendar marks and the equipped item are stored on the microSD card.
 
 ## Build
 
