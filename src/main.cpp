@@ -26,6 +26,7 @@ namespace {
 namespace ui = freeink::ui;
 
 constexpr char STATE_PATH[] = "/.pagepet/state.dat";
+constexpr char POSITIONS_DIR[] = "/.pagepet/positions";
 constexpr char PET_PATH[] = "/.pagepet/pet.dat";
 constexpr char SETTINGS_PATH[] = "/.pagepet/settings.dat";
 constexpr uint32_t STATE_MAGIC = READING_STATE_MAGIC;
@@ -271,21 +272,38 @@ void openLibrary() {
   else showLibraryError(status);
 }
 
-bool readState(const char* path) {
+bool readState(const char* path, SavedState& state) {
   FsFile file = card.open(path, O_RDONLY);
   uint8_t bytes[sizeof(SavedState)];
-  SavedState candidate{};
   if (!file || file.size() > sizeof(bytes)) return false;
   const size_t size = file.size();
-  if (file.read(bytes, size) != static_cast<int32_t>(size) ||
-      !decodeReadingState(bytes, size, &candidate)) return false;
-  saved = candidate;
-  return true;
+  return file.read(bytes, size) == static_cast<int32_t>(size) &&
+         decodeReadingState(bytes, size, &state);
+}
+
+bool readStateWithBackup(const char* path, SavedState& state) {
+  if (readState(path, state)) return true;
+  char backup[64];
+  const int n = snprintf(backup, sizeof(backup), "%s.bak", path);
+  return n > 0 && static_cast<size_t>(n) < sizeof(backup) && readState(backup, state);
 }
 
 void loadState() {
-  if (!readState(STATE_PATH)) {
-    if (!readState("/.pagepet/state.dat.bak")) saved = {};
+  if (!readStateWithBackup(STATE_PATH, saved)) saved = {};
+}
+
+void positionPath(const char* bookPath, char (&path)[48]) {
+  snprintf(path, sizeof(path), "%s/%08lx.dat", POSITIONS_DIR,
+           static_cast<unsigned long>(bookIdFor(bookPath)));
+}
+
+void archivePosition(SavedState position) {
+  char path[48];
+  positionPath(position.path, path);
+  position.checksum = readingStateChecksum(&position, offsetof(SavedState, checksum));
+  if ((!card.exists(POSITIONS_DIR) && !card.mkdir(POSITIONS_DIR, true)) ||
+      !writeAtomic(card, path, &position, sizeof(position))) {
+    Serial.printf("[reader] could not save the previous book's position\n");
   }
 }
 
@@ -331,7 +349,7 @@ void saveState(bool force = false) {
   if (!cardReady || !saved.path[0] || (screen != Screen::Reading && screen != Screen::ReadingSettings &&
                                        screen != Screen::ReadingMenu && screen != Screen::Contents)) return;
   if (!force && millis() - lastStateWriteMs < 15000) return;
-  saved.checksum = checksum(&saved, offsetof(SavedState, checksum));
+  saved.checksum = readingStateChecksum(&saved, offsetof(SavedState, checksum));
   if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved))) lastStateWriteMs = millis();
 }
 
@@ -384,8 +402,18 @@ void openBook(const char* path) {
     showError(uiText(strings::Text::OpenError));
     return;
   }
-  const uint32_t offset = strcmp(saved.path, absolute) == 0 ? saved.characterOffset : 0;
-  const uint32_t spine = strcmp(saved.path, absolute) == 0 ? saved.spine : 0;
+  const SavedState previous = saved;
+  const bool switching = strcmp(previous.path, absolute) != 0;
+  uint32_t offset = previous.characterOffset;
+  uint32_t spine = previous.spine;
+  if (switching) {
+    char path[48];
+    positionPath(absolute, path);
+    SavedState position{};
+    const bool found = readStateWithBackup(path, position) && strcmp(position.path, absolute) == 0;
+    offset = found ? position.characterOffset : 0;
+    spine = found ? position.spine : 0;
+  }
   if (!reader.open(card, display, absolute, offset, display.getDisplayHeight(), display.getDisplayWidth(), textSize, spine)) {
     const auto status = reader.status();
     const auto key = status == freeink::book::BookStatus::Encrypted ? strings::Text::EncryptedBook
@@ -403,6 +431,8 @@ void openBook(const char* path) {
     showError(uiText(strings::Text::PageError), failedPath);
     return;
   }
+  // Keep the previous book's position before replacing the Continue record.
+  if (switching && previous.path[0]) archivePosition(previous);
   petRenderedPage();
   saveState(true);
 }

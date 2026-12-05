@@ -15,7 +15,7 @@ PagePet Reader is firmware for the **Xteink X3**. The primary experience is retu
 This is an early development build. It currently provides:
 
 - Local UTF-8 `.txt` and DRM-free, reflowable `.epub` reading from microSD, with pages cached on the card.
-- Saved reading position and a visible Resume row for the last book.
+- Saved reading positions for individual books and a Resume row for the last book.
 - A separate folder-based library, PagePet screen, and English/Russian interface switch, all operated by buttons.
 - A monochrome dragon on the optional PagePet screen, drawn from an 8 KB flash-resident sprite without an extra image buffer.
 - Two text sizes with a preview before applying; the current position is retained when pages are rebuilt.

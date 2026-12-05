@@ -73,6 +73,7 @@ def test_footnotes(binary):
 def test_contents(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-contents-") as folder:
         card = Path(folder)
+        (card / "other.txt").write_text("Another book.\n", encoding="utf-8")
         with ZipFile(card / "contents.epub", "w", compression=ZIP_DEFLATED) as archive:
             archive.writestr("mimetype", "application/epub+zip", compress_type=ZIP_STORED)
             archive.writestr("META-INF/container.xml",
@@ -121,6 +122,14 @@ def test_contents(binary):
             resumed = key("back")
             assert resumed["screen"] == "reading"
             assert (resumed["chapter"], resumed["character"]) == (target["chapter"], target["character"])
+            key("back")
+            key("down")
+            assert key("ok")["book"] == "/other.txt"
+            key("back")
+            key("up")
+            restored = key("ok")
+            assert restored["book"] == "/contents.epub"
+            assert (restored["chapter"], restored["character"]) == (target["chapter"], target["character"])
         finally:
             backend.close()
 
@@ -240,10 +249,28 @@ def main():
             key("down")
             state, _ = key("ok")
             assert state["screen"] == "reading" and state["book"] == "/02-demo.txt"
+            state, _ = key("down")
+            txt_character = state["character"]
+            assert txt_character > 0
+            key("back")
+            # Simulate a power cut after moving an archived position to its backup.
+            archive, = (card / ".pagepet/positions").glob("*.dat")
+            archive.rename(archive.with_suffix(".dat.bak"))
             state, _ = key("restart")
             assert state["screen"] == "home"
             state, _ = key("back")
             assert state["screen"] == "reading" and state["book"] == "/02-demo.txt"
+            assert state["character"] == txt_character
+            key("back")
+            key("up")
+            state, _ = key("ok")
+            assert state["screen"] == "reading" and state["book"] == "/01-demo.epub"
+            assert state["character"] == character
+            key("back")
+            key("down")
+            state, _ = key("ok")
+            assert state["screen"] == "reading" and state["book"] == "/02-demo.txt"
+            assert state["character"] == txt_character
             assert (card / ".pagepet/state.dat").is_file()
             assert (card / ".pagepet/settings.dat").is_file()
             assert (card / ".pagepet/pet.dat").is_file()
