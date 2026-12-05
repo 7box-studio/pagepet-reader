@@ -201,22 +201,43 @@ def test_pet_calendar(binary):
             save_png(wardrobe, Path("/tmp/pagepet-accessories.png"))
             key("down")
             assert key("ok")[0]["petAccessory"] == 1
+            key("up")
+            assert key("ok")[0]["screen"] == "calendar"
+            key("down")
+            assert key("ok")[0]["screen"] == "pet-goal"
+            key("down")
+            key("down")
+            state, _ = key("ok")
+            assert state["screen"] == "calendar"
+            assert (state["petDailyGoal"], state["petNextGoal"], state["petStreak"]) == (5, 3, 2)
             state, _ = key("restart")
             assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (1, 2, "3")
+            assert (state["petDailyGoal"], state["petNextGoal"]) == (5, 3)
+            state, _ = key("clock 2028-03-02T00:00")
+            assert (state["petDailyGoal"], state["petStreak"]) == (3, 2)
             key("clock 2028-03-03T12:00")
             assert key("back")[0]["petStreak"] == 0
-            state = read_pages(5)
+            assert read_pages(2)["petStreak"] == 0
+            state = read_pages(1)
             assert (state["petStreak"], state["petHistory"]) == (1, "13")
             key("back")
             record = card / ".pagepet/pet.dat"
             record.rename(record.with_suffix(".dat.bak"))
             state, _ = key("restart")
             assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (1, 1, "13")
-            # The original engine record remains readable after an upgrade.
+            assert state["petDailyGoal"] == 3
             backup = record.with_suffix(".dat.bak")
+            previous_journal = backup.read_bytes()[:50]
+            checksum = 2166136261
+            for byte in previous_journal:
+                checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
+            backup.write_bytes(previous_journal + checksum.to_bytes(4, "little"))
+            state, _ = key("restart")
+            assert (state["petAccessory"], state["petHistory"], state["petDailyGoal"]) == (1, "13", 5)
+            # The original engine record remains readable after an upgrade.
             backup.write_bytes(backup.read_bytes()[:38])
             state, _ = key("restart")
-            assert (state["petPages"], state["petStreak"], state["petHistory"]) == (15, 1, "1")
+            assert (state["petPages"], state["petStreak"], state["petHistory"]) == (13, 1, "1")
         finally:
             backend.close()
 

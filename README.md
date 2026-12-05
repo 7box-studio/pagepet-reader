@@ -68,7 +68,7 @@ The small-memory profile uses a 112 KiB temporary build buffer, a catalog capped
 
 ## PagePet
 
-Open **PagePet → Reading calendar** to see this month. Five credited forward page turns on a local date mark it complete. PagePet credits a turn after spending 15 seconds to 5 minutes on the preceding page. The current streak includes consecutive completed days and stays active through the following day while it is still possible to reach its goal.
+Open **PagePet → Reading calendar** to see this month. The default goal is five credited forward page turns. Select **Daily goal** to choose from 1 to 50 pages. The change is saved on the microSD card and takes effect on the next local day. PagePet credits a turn after spending 15 seconds to 5 minutes on the preceding page. The current streak includes consecutive completed days and stays active through the following day while it is still possible to reach its goal.
 
 If the calendar asks for the date, open **Clock**. Use Up/Down to change a field and Confirm to move to the next field and save. Set the X3 clock to local time. Reading still earns XP and accessory unlocks when the clock is unavailable.
 

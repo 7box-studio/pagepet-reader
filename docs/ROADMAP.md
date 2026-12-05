@@ -36,7 +36,7 @@ Confirm opens the current page’s note list, and Back returns from a note to th
 
 ## 5. Develop PagePet
 
-PagePet has a monthly reading calendar, a five-page daily goal and a wardrobe with a reading lantern, pocket book and round glasses. The goal is optional and visible from PagePet. Reading and position saving continue if companion state fails.
+PagePet has a monthly reading calendar, an adjustable daily goal of 1 to 50 pages and a wardrobe with a reading lantern, pocket book and round glasses. The goal is optional, defaults to five pages and is visible from PagePet. Reading and position saving continue if companion state fails.
 
 1. Validate the clock, day rollover, interrupted saves and accessory legibility on both X3 panel variants.
 2. Add month browsing and a best-streak record. Keep completed days visible after a streak ends.

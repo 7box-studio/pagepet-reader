@@ -38,6 +38,7 @@ const char* screenName() {
     case Screen::Calendar: return "calendar";
     case Screen::Accessories: return "accessories";
     case Screen::PetClock: return "pet-clock";
+    case Screen::PetGoal: return "pet-goal";
     case Screen::Error: return "error";
   }
   return "unknown";
@@ -89,6 +90,8 @@ void emitFrame() {
             << ",\"petAccessory\":" << equippedAccessory
             << ",\"petStreak\":" << activeStreak(today)
             << ",\"petDayPages\":" << pet.state().day_pages
+            << ",\"petDailyGoal\":" << dailyGoal.forDay(today)
+            << ",\"petNextGoal\":" << dailyGoal.after
             << ",\"petQualifiedDay\":" << pet.state().last_qualified_day
             << ",\"petHistory\":" << jsonString(std::to_string(petHistory).c_str())
             << ",\"refreshes\":" << display.refreshes

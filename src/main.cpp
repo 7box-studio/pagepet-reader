@@ -63,11 +63,24 @@ LibraryBrowser library;
 companion::CompanionEngine pet;
 freeink::Rtc petRtc;
 constexpr size_t PET_BASE_BYTES = companion::CompanionEngine::kRecordSize;
-constexpr size_t PET_BYTES = PET_BASE_BYTES + 4 * sizeof(uint32_t);
+constexpr size_t PET_LEGACY_JOURNAL_BYTES = PET_BASE_BYTES + 4 * sizeof(uint32_t);
+constexpr size_t PET_BYTES = PET_BASE_BYTES + 6 * sizeof(uint32_t);
 uint64_t petHistory = 0;
 uint32_t equippedAccessory = 0;
 bool petJournalDirty = false;
-constexpr unsigned PET_DAILY_PAGES = 5;  // CompanionEngine's daily qualification threshold.
+constexpr uint16_t MAX_DAILY_GOAL = 50;
+struct DailyGoal {
+  uint16_t before = companion::CompanionEngine::kDefaultDailyGoal;
+  uint16_t after = companion::CompanionEngine::kDefaultDailyGoal;
+  uint32_t startsOn = 0;
+
+  uint16_t forDay(int32_t day) const {
+    return day >= 0 && static_cast<uint32_t>(day) >= startsOn ? after : before;
+  }
+};
+DailyGoal dailyGoal;
+uint16_t pendingGoal = companion::CompanionEngine::kDefaultDailyGoal;
+bool calendarGoalSelected = false;
 struct Accessory {
   strings::Text name;
   unsigned pages;
@@ -84,7 +97,7 @@ size_t dateField = 0;
 
 enum class Screen : uint8_t {
   Home, Library, Reading, ReadingSettings, ReadingMenu, Contents, Note, Companion, Calendar,
-  Accessories, PetClock, Error
+  Accessories, PetClock, PetGoal, Error
 };
 Screen screen = Screen::Home;
 bool cardReady = false;
@@ -162,9 +175,10 @@ void drawChrome(Screen view) {
              uiText(view == Screen::PetClock ? (dateField == 4 ? strings::Text::HintApply : strings::Text::HintNext) :
                     view == Screen::Accessories ? strings::Text::HintApply : strings::Text::HintOpen),
              uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true};
-  } else if (view == Screen::Calendar) {
-    hints.back = uiText(strings::Text::Companion);
-    hints.confirm = uiText(strings::Text::PetClock);
+  } else if (view == Screen::Calendar || view == Screen::PetGoal) {
+    hints = {uiText(view == Screen::Calendar ? strings::Text::Companion : strings::Text::HintBack),
+             uiText(view == Screen::Calendar ? strings::Text::HintOpen : strings::Text::HintApply),
+             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true};
   } else if (view == Screen::Error) {
     hints.back = uiText(strings::Text::HintHome);
     if (errorPath[0]) hints.confirm = uiText(strings::Text::HintRetry);
@@ -390,12 +404,21 @@ bool readPet(const char* path) {
   FsFile file = card.open(path, O_RDONLY);
   if (!file) return false;
   const size_t size = file.size();
-  if ((size != PET_BASE_BYTES && size != PET_BYTES) ||
+  if ((size != PET_BASE_BYTES && size != PET_LEGACY_JOURNAL_BYTES && size != PET_BYTES) ||
       file.read(bytes, size) != static_cast<int32_t>(size)) return false;
-  uint32_t journal[4]{};
-  if (size == PET_BYTES) {
-    memcpy(journal, bytes + PET_BASE_BYTES, sizeof(journal));
-    if (journal[3] != checksum(bytes, PET_BYTES - sizeof(uint32_t))) return false;
+  uint32_t journal[5]{};
+  DailyGoal storedGoal;
+  if (size != PET_BASE_BYTES) {
+    const size_t payload = size - sizeof(uint32_t);
+    uint32_t crc;
+    memcpy(&crc, bytes + payload, sizeof(crc));
+    if (crc != checksum(bytes, payload)) return false;
+    memcpy(journal, bytes + PET_BASE_BYTES, payload - PET_BASE_BYTES);
+    if (size == PET_BYTES) {
+      storedGoal = {static_cast<uint16_t>(journal[3]), static_cast<uint16_t>(journal[3] >> 16), journal[4]};
+      if (storedGoal.before < 1 || storedGoal.before > MAX_DAILY_GOAL ||
+          storedGoal.after < 1 || storedGoal.after > MAX_DAILY_GOAL) return false;
+    }
   }
   if (!pet.decode(bytes, PET_BASE_BYTES)) return false;
   petHistory = static_cast<uint64_t>(journal[1]) << 32 | journal[0];
@@ -404,6 +427,7 @@ bool readPet(const char* path) {
     petHistory = UINT64_MAX >> (64 - days);
   }
   equippedAccessory = journal[2] < accessoryCount ? journal[2] : 0;
+  dailyGoal = storedGoal;
   petJournalDirty = false;
   return true;
 }
@@ -417,8 +441,9 @@ bool savePet() {
   if (!cardReady) return false;
   uint8_t bytes[PET_BYTES];
   if (!pet.encode(bytes, PET_BASE_BYTES)) return false;
-  uint32_t journal[] = {static_cast<uint32_t>(petHistory), static_cast<uint32_t>(petHistory >> 32),
-                        equippedAccessory};
+  const uint32_t journal[] = {static_cast<uint32_t>(petHistory), static_cast<uint32_t>(petHistory >> 32),
+                              equippedAccessory, (static_cast<uint32_t>(dailyGoal.after) << 16) | dailyGoal.before,
+                              dailyGoal.startsOn};
   memcpy(bytes + PET_BASE_BYTES, journal, sizeof(journal));
   const uint32_t crc = checksum(bytes, PET_BYTES - sizeof(uint32_t));
   memcpy(bytes + PET_BYTES - sizeof(crc), &crc, sizeof(crc));
@@ -448,7 +473,7 @@ void petRenderedPage() {
     event.weekday = petCalendar::weekday(event.local_day);
   }
   const int32_t previousDay = pet.state().last_qualified_day;
-  pet.onPageTurn(event);
+  pet.onPageTurn(event, dailyGoal.forDay(event.local_day));
   if (pet.state().last_qualified_day > previousDay) {
     petHistory = petCalendar::recordDay(petHistory, previousDay, pet.state().last_qualified_day);
     petJournalDirty = true;
@@ -729,13 +754,14 @@ void drawCalendar() {
   screenTitle(target, uiText(strings::Text::PetCalendar));
   petCalendar::Date date;
   const int32_t today = petDay(date);
+  const auto ink = ui::Paint::solid(ui::Color::Black);
+  char text[64];
   if (today < 0) {
+    calendarGoalSelected = false;
     ui::TextStyle help{};
     help.maxLines = 3;
     target.text({40, 132, 448, 130}, uiText(strings::Text::PetDateMissing), help);
   } else {
-    const auto ink = ui::Paint::solid(ui::Color::Black);
-    char text[64];
     snprintf(text, sizeof(text), "%02u.%04u", date.month, date.year);
     label(target, 40, 106, 448, text, ui::TextAlign::Center);
     const char* const weekdaysEn[] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
@@ -762,13 +788,52 @@ void drawCalendar() {
     snprintf(text, sizeof(text), uiText(strings::Text::PetStreak), activeStreak(today));
     label(target, 40, 541, 448, text);
     const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
+    const unsigned goal = dailyGoal.forDay(today);
     snprintf(text, sizeof(text), uiText(strings::Text::PetDayProgress),
-             pages > PET_DAILY_PAGES ? PET_DAILY_PAGES : pages, PET_DAILY_PAGES);
-    smallLabel(target, 40, 586, 448, text);
-    smallLabel(target, 40, 625, 448, uiText(strings::Text::PetCalendarLegend));
+             pages > goal ? goal : pages, goal);
+    smallLabel(target, 40, 580, 448, text);
+    smallLabel(target, 40, 613, 448, uiText(strings::Text::PetCalendarLegend));
+    if (dailyGoal.forDay(today + 1) != goal) {
+      snprintf(text, sizeof(text), uiText(strings::Text::PetGoalTomorrow),
+               static_cast<unsigned>(dailyGoal.forDay(today + 1)));
+      smallLabel(target, 40, 646, 448, text);
+    }
   }
+  target.stroke({static_cast<int16_t>(calendarGoalSelected ? 268 : 28), 686, 232, 44}, ink, 2);
+  label(target, 28, 693, 232, uiText(strings::Text::PetClock), ui::TextAlign::Center);
+  if (today >= 0) label(target, 268, 693, 232, uiText(strings::Text::PetGoal), ui::TextAlign::Center);
   drawChrome(screen);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
+void drawPetGoal(bool failed = false) {
+  screen = Screen::PetGoal;
+  display.clearScreen();
+  auto target = canvas();
+  screenTitle(target, uiText(strings::Text::PetGoal));
+  char text[32];
+  snprintf(text, sizeof(text), uiText(strings::Text::PetGoalPages), static_cast<unsigned>(pendingGoal));
+  focusRow(target, 146, 64);
+  label(target, 40, 163, 448, text, ui::TextAlign::Center);
+  smallLabel(target, 40, 246, 448, uiText(strings::Text::PetGoalHelp));
+  if (failed) smallLabel(target, 40, 286, 448, uiText(strings::Text::PetGoalError));
+  drawChrome(screen);
+  display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
+bool applyPetGoal() {
+  petCalendar::Date date;
+  const int32_t today = petDay(date);
+  if (today < 0) return false;
+  if (pendingGoal == dailyGoal.forDay(today + 1)) return true;
+  const DailyGoal previous = dailyGoal;
+  const bool wasDirty = petJournalDirty;
+  dailyGoal = {dailyGoal.forDay(today), pendingGoal, static_cast<uint32_t>(today + 1)};
+  petJournalDirty = true;
+  if (savePet()) return true;
+  dailyGoal = previous;
+  petJournalDirty = wasDirty;
+  return false;
 }
 
 void drawAccessories(bool saveFailed = false) {
@@ -1034,19 +1099,39 @@ void loop() {
       petSelection = 1 - petSelection;
       drawCompanion();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
-      if (petSelection == 0) drawCalendar();
-      else {
+      if (petSelection == 0) {
+        calendarGoalSelected = false;
+        drawCalendar();
+      } else {
         accessorySelection = equippedAccessory;
         drawAccessories();
       }
     }
   } else if (screen == Screen::Calendar) {
     if (input.wasReleased(InputManager::BTN_BACK)) drawCompanion();
-    else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
-      if (petDay(pendingDate) < 0) pendingDate = {2026, 1, 1, 12, 0, 0, 0};
-      pendingDate.second = 0;
-      dateField = 0;
-      drawPetClock();
+    else if (previousReleased() || nextReleased()) {
+      calendarGoalSelected = !calendarGoalSelected;
+      drawCalendar();
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      if (calendarGoalSelected) {
+        pendingGoal = dailyGoal.after;
+        drawPetGoal();
+      } else {
+        if (petDay(pendingDate) < 0) pendingDate = {2026, 1, 1, 12, 0, 0, 0};
+        pendingDate.second = 0;
+        dateField = 0;
+        drawPetClock();
+      }
+    }
+  } else if (screen == Screen::PetGoal) {
+    if (input.wasReleased(InputManager::BTN_BACK)) drawCalendar();
+    else if (previousReleased() || nextReleased()) {
+      pendingGoal = previousReleased() ? pendingGoal % MAX_DAILY_GOAL + 1
+                                       : (pendingGoal + MAX_DAILY_GOAL - 2) % MAX_DAILY_GOAL + 1;
+      drawPetGoal();
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      if (applyPetGoal()) drawCalendar();
+      else drawPetGoal(true);
     }
   } else if (screen == Screen::PetClock) {
     if (input.wasReleased(InputManager::BTN_BACK)) drawCalendar();

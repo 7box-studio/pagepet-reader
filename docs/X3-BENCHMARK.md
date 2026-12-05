@@ -66,6 +66,8 @@ Test every path on both controller variants. Record any difference before changi
 
 Set local time from PagePet → Reading calendar → Clock. Read four credited pages and sleep. After waking, read one more and check that the day is marked complete. Repeat across midnight and a month boundary, then skip a day and check that the current streak expires. Equip the reading lantern and power-cycle the reader to verify the item and calendar marks persist. Check that the calendar prompts for a date when the RTC reports invalid time.
 
+Set the daily goal to three pages and restart. Check that the current day still uses its original goal and that the calendar applies the new goal at the next local midnight.
+
 ## EPUB decision
 
 Native EPUB reading is implemented experimentally using an SD-backed catalog and lazy chapter caches; no physical-device performance results are recorded yet. Compare it against TXT before considering it validated. Test compressed and stored chapters, first entry into an uncached chapter, backward chapter turns, empty front/trailing chapters, and a warm resume directly into a late chapter. Verify an unchanged warm cache causes no build refresh.

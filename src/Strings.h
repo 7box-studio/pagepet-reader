@@ -80,6 +80,11 @@ enum class Text : uint8_t {
   PetAccessoryUnlock,
   PetAccessoryError,
   HintBack,
+  PetGoal,
+  PetGoalPages,
+  PetGoalTomorrow,
+  PetGoalHelp,
+  PetGoalError,
   Count,
 };
 
@@ -107,6 +112,8 @@ inline const char* tr(Text key, Language language) {
       "Current streak: %u days", "Today: %u / %u pages", "Filled circle: daily goal met",
       "None", "Reading lantern", "Pocket book", "Round glasses",
       "Equipped", "Unlocks at %u pages", "Could not save accessory.", "Back",
+      "Daily goal", "%u pages", "Tomorrow's goal: %u pages",
+      "The new goal applies from the next local day.", "Could not save the daily goal.",
   };
   static constexpr const char* RU[] = {
       "PagePet Reader", "Книги", "Вставьте карту microSD", "Добавьте .txt или .epub на карту",
@@ -131,6 +138,8 @@ inline const char* tr(Text key, Language language) {
       "Серия: %u дн.", "Сегодня: %u / %u стр.", "Закрашенный круг: цель дня выполнена",
       "Без аксессуара", "Фонарик", "Карманная книга", "Круглые очки",
       "Выбран", "Откроется после %u стр.", "Не удалось сохранить аксессуар.", "Назад",
+      "Цель дня", "%u стр.", "Цель на завтра: %u стр.",
+      "Новая цель действует со следующего дня.", "Не удалось сохранить цель дня.",
   };
   static_assert(sizeof(EN) / sizeof(EN[0]) == static_cast<unsigned>(Text::Count));
   static_assert(sizeof(RU) / sizeof(RU[0]) == static_cast<unsigned>(Text::Count));
