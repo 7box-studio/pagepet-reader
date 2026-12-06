@@ -186,6 +186,7 @@ def test_pet_calendar(binary):
             state = read_pages(5)
             assert state["petQualifiedDay"] == first_day + 1
             assert (state["petStreak"], state["petHistory"]) == (2, "3")
+            assert state["petBestStreak"] == 2
             key("back")
             key("back")
             key("down")
@@ -220,24 +221,30 @@ def test_pet_calendar(binary):
             assert read_pages(2)["petStreak"] == 0
             state = read_pages(1)
             assert (state["petStreak"], state["petHistory"]) == (1, "13")
+            assert state["petBestStreak"] == 2
             key("back")
             record = card / ".pagepet/pet.dat"
             record.rename(record.with_suffix(".dat.bak"))
             state, _ = key("restart")
             assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (1, 1, "13")
             assert state["petDailyGoal"] == 3
+            assert state["petBestStreak"] == 2
             backup = record.with_suffix(".dat.bak")
-            previous_journal = backup.read_bytes()[:50]
-            checksum = 2166136261
-            for byte in previous_journal:
-                checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
-            backup.write_bytes(previous_journal + checksum.to_bytes(4, "little"))
-            state, _ = key("restart")
-            assert (state["petAccessory"], state["petHistory"], state["petDailyGoal"]) == (1, "13", 5)
+            latest_journal = backup.read_bytes()
+            for size, goal in [(58, 3), (50, 5)]:
+                previous_journal = latest_journal[:size]
+                checksum = 2166136261
+                for byte in previous_journal:
+                    checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
+                backup.write_bytes(previous_journal + checksum.to_bytes(4, "little"))
+                state, _ = key("restart")
+                assert (state["petAccessory"], state["petHistory"], state["petDailyGoal"]) == (1, "13", goal)
+                assert state["petBestStreak"] == 2
             # The original engine record remains readable after an upgrade.
             backup.write_bytes(backup.read_bytes()[:38])
             state, _ = key("restart")
             assert (state["petPages"], state["petStreak"], state["petHistory"]) == (13, 1, "1")
+            assert state["petBestStreak"] == 1
         finally:
             backend.close()
 

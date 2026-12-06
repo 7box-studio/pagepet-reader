@@ -64,8 +64,10 @@ companion::CompanionEngine pet;
 freeink::Rtc petRtc;
 constexpr size_t PET_BASE_BYTES = companion::CompanionEngine::kRecordSize;
 constexpr size_t PET_LEGACY_JOURNAL_BYTES = PET_BASE_BYTES + 4 * sizeof(uint32_t);
-constexpr size_t PET_BYTES = PET_BASE_BYTES + 6 * sizeof(uint32_t);
+constexpr size_t PET_GOAL_JOURNAL_BYTES = PET_BASE_BYTES + 6 * sizeof(uint32_t);
+constexpr size_t PET_BYTES = PET_BASE_BYTES + 7 * sizeof(uint32_t);
 uint64_t petHistory = 0;
+unsigned bestPetStreak = 0;
 uint32_t equippedAccessory = 0;
 bool petJournalDirty = false;
 constexpr uint16_t MAX_DAILY_GOAL = 50;
@@ -404,9 +406,10 @@ bool readPet(const char* path) {
   FsFile file = card.open(path, O_RDONLY);
   if (!file) return false;
   const size_t size = file.size();
-  if ((size != PET_BASE_BYTES && size != PET_LEGACY_JOURNAL_BYTES && size != PET_BYTES) ||
+  if ((size != PET_BASE_BYTES && size != PET_LEGACY_JOURNAL_BYTES &&
+       size != PET_GOAL_JOURNAL_BYTES && size != PET_BYTES) ||
       file.read(bytes, size) != static_cast<int32_t>(size)) return false;
-  uint32_t journal[5]{};
+  uint32_t journal[6]{};
   DailyGoal storedGoal;
   if (size != PET_BASE_BYTES) {
     const size_t payload = size - sizeof(uint32_t);
@@ -414,7 +417,7 @@ bool readPet(const char* path) {
     memcpy(&crc, bytes + payload, sizeof(crc));
     if (crc != checksum(bytes, payload)) return false;
     memcpy(journal, bytes + PET_BASE_BYTES, payload - PET_BASE_BYTES);
-    if (size == PET_BYTES) {
+    if (size >= PET_GOAL_JOURNAL_BYTES) {
       storedGoal = {static_cast<uint16_t>(journal[3]), static_cast<uint16_t>(journal[3] >> 16), journal[4]};
       if (storedGoal.before < 1 || storedGoal.before > MAX_DAILY_GOAL ||
           storedGoal.after < 1 || storedGoal.after > MAX_DAILY_GOAL) return false;
@@ -428,6 +431,8 @@ bool readPet(const char* path) {
   }
   equippedAccessory = journal[2] < accessoryCount ? journal[2] : 0;
   dailyGoal = storedGoal;
+  const unsigned recordedBest = size == PET_BYTES ? journal[5] : petCalendar::longestStreak(petHistory);
+  bestPetStreak = recordedBest > pet.state().streak_days ? recordedBest : pet.state().streak_days;
   petJournalDirty = false;
   return true;
 }
@@ -443,7 +448,7 @@ bool savePet() {
   if (!pet.encode(bytes, PET_BASE_BYTES)) return false;
   const uint32_t journal[] = {static_cast<uint32_t>(petHistory), static_cast<uint32_t>(petHistory >> 32),
                               equippedAccessory, (static_cast<uint32_t>(dailyGoal.after) << 16) | dailyGoal.before,
-                              dailyGoal.startsOn};
+                              dailyGoal.startsOn, bestPetStreak};
   memcpy(bytes + PET_BASE_BYTES, journal, sizeof(journal));
   const uint32_t crc = checksum(bytes, PET_BYTES - sizeof(uint32_t));
   memcpy(bytes + PET_BYTES - sizeof(crc), &crc, sizeof(crc));
@@ -476,6 +481,7 @@ void petRenderedPage() {
   pet.onPageTurn(event, dailyGoal.forDay(event.local_day));
   if (pet.state().last_qualified_day > previousDay) {
     petHistory = petCalendar::recordDay(petHistory, previousDay, pet.state().last_qualified_day);
+    if (pet.state().streak_days > bestPetStreak) bestPetStreak = pet.state().streak_days;
     petJournalDirty = true;
   }
   if (petJournalDirty || pet.flushDue(event.monotonic_ms)) savePet();
@@ -786,7 +792,9 @@ void drawCalendar() {
       target.text({x, static_cast<int16_t>(y + 9), 64, 30}, text, number);
     }
     snprintf(text, sizeof(text), uiText(strings::Text::PetStreak), activeStreak(today));
-    label(target, 40, 541, 448, text);
+    smallLabel(target, 40, 541, 224, text);
+    snprintf(text, sizeof(text), uiText(strings::Text::PetBestStreak), bestPetStreak);
+    smallLabel(target, 272, 541, 216, text);
     const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
     const unsigned goal = dailyGoal.forDay(today);
     snprintf(text, sizeof(text), uiText(strings::Text::PetDayProgress),

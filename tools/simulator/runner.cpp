@@ -89,6 +89,7 @@ void emitFrame() {
             << ",\"petPages\":" << pet.state().valid_pages
             << ",\"petAccessory\":" << equippedAccessory
             << ",\"petStreak\":" << activeStreak(today)
+            << ",\"petBestStreak\":" << bestPetStreak
             << ",\"petDayPages\":" << pet.state().day_pages
             << ",\"petDailyGoal\":" << dailyGoal.forDay(today)
             << ",\"petNextGoal\":" << dailyGoal.after

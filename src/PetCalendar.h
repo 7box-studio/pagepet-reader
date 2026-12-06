@@ -35,4 +35,11 @@ inline bool completed(uint64_t history, int32_t latest, int32_t day) {
   return age >= 0 && age < 64 && ((history >> age) & 1);
 }
 
+inline unsigned longestStreak(uint64_t history) {
+  unsigned days = 0;
+  // Each intersection removes one day from every consecutive run.
+  for (; history; history &= history << 1) ++days;
+  return days;
+}
+
 }  // namespace petCalendar
