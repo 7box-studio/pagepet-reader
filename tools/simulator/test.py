@@ -6,7 +6,7 @@ import os
 import tempfile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from client import Backend, save_png
+from client import Backend, gray_frame, save_png
 from demo import ensure_demo
 
 
@@ -157,6 +157,7 @@ def test_pet_calendar(binary):
             assert key("ok")[0]["screen"] == "companion"
             state, no_clock = key("ok")
             assert state["screen"] == "calendar" and state["petStreak"] == 0
+            assert key("up")[1] == no_clock
             assert key("ok")[0]["screen"] == "pet-clock"
             key("up")
             for _ in range(4):
@@ -195,6 +196,20 @@ def test_pet_calendar(binary):
             state, calendar = key("ok")
             assert state["screen"] == "calendar" and state["petStreak"] == 2
             save_png(calendar, Path("/tmp/pagepet-calendar.png"))
+            assert key("down")[1] == calendar  # No future months.
+            state, february = key("up")
+            assert state["screen"] == "calendar" and february != calendar
+            # February 29, 2028 was a Tuesday in the fifth calendar row.
+            _, _, rows = gray_frame(february)
+            assert rows[437][116] == 0  # Filled completion mark.
+            assert rows[418][112] == 255  # No outline for today's date.
+            assert key("up")[1] == february  # No earlier saved days.
+            assert key("down")[1] == calendar
+            _, january = key("clock 2029-01-01T12:00")
+            _, december = key("up")
+            assert december != january
+            assert key("down")[1] == january
+            assert key("clock 2028-03-01T00:04")[1] == calendar
             key("back")
             key("down")
             state, wardrobe = key("ok")
@@ -204,7 +219,7 @@ def test_pet_calendar(binary):
             assert key("ok")[0]["petAccessory"] == 1
             key("up")
             assert key("ok")[0]["screen"] == "calendar"
-            key("down")
+            key("right")
             assert key("ok")[0]["screen"] == "pet-goal"
             key("down")
             key("down")

@@ -8,7 +8,8 @@ struct ReaderButtonHints {
   const char* confirm = "";
   const char* previous = "";
   const char* next = "";
-  bool sides = false;
+  bool previousSide = false;
+  bool nextSide = false;
 };
 
 class ReaderChrome {

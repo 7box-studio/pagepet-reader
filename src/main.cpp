@@ -83,6 +83,9 @@ struct DailyGoal {
 DailyGoal dailyGoal;
 uint16_t pendingGoal = companion::CompanionEngine::kDefaultDailyGoal;
 bool calendarGoalSelected = false;
+int calendarPastMonth = -1;
+int calendarCurrentMonth = -1;
+bool calendarHasPrevious = false;
 struct Accessory {
   strings::Text name;
   unsigned pages;
@@ -150,37 +153,40 @@ void drawChrome(Screen view) {
       hints.confirm = uiText(strings::Text::HintChoose);
       hints.previous = uiText(strings::Text::HintUp);
       hints.next = uiText(strings::Text::HintDown);
-      hints.sides = true;
+      hints.previousSide = hints.nextSide = true;
     } else hints.confirm = uiText(strings::Text::HintRetry);
   } else if (view == Screen::Library) {
     hints = {uiText(library.atRoot() ? strings::Text::HintHome : strings::Text::HintParent),
              library.count() ? uiText(strings::Text::HintOpen) : "",
              library.count() ? uiText(strings::Text::HintUp) : "",
-             library.count() ? uiText(strings::Text::HintDown) : "", library.count() > 0};
+             library.count() ? uiText(strings::Text::HintDown) : "", library.count() > 0, library.count() > 0};
   } else if (view == Screen::Reading) {
     hints = {uiText(strings::Text::HintBooks),
              uiText(reader.noteCount() ? strings::Text::Notes :
                     reader.contentsCount() ? strings::Text::HintMenu : strings::Text::HintText),
-             uiText(strings::Text::HintPrevious), uiText(strings::Text::HintNext), true};
+             uiText(strings::Text::HintPrevious), uiText(strings::Text::HintNext), true, true};
   } else if (view == Screen::ReadingMenu || view == Screen::Contents) {
     hints = {uiText(strings::Text::HintRead), uiText(strings::Text::HintOpen),
-             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true};
+             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true, true};
   } else if (view == Screen::Note) {
     hints = {uiText(strings::Text::HintRead), "", uiText(strings::Text::HintPrevious),
-             uiText(strings::Text::HintNext), true};
+             uiText(strings::Text::HintNext), true, true};
   } else if (view == Screen::ReadingSettings) {
     hints = {uiText(strings::Text::HintRead), uiText(strings::Text::HintApply),
-             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true};
+             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true, true};
   } else if (view == Screen::Companion || view == Screen::Accessories || view == Screen::PetClock) {
     hints = {uiText(view == Screen::Companion ? strings::Text::HintHome :
                     view == Screen::PetClock ? strings::Text::HintBack : strings::Text::Companion),
              uiText(view == Screen::PetClock ? (dateField == 4 ? strings::Text::HintApply : strings::Text::HintNext) :
                     view == Screen::Accessories ? strings::Text::HintApply : strings::Text::HintOpen),
-             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true};
-  } else if (view == Screen::Calendar || view == Screen::PetGoal) {
-    hints = {uiText(view == Screen::Calendar ? strings::Text::Companion : strings::Text::HintBack),
-             uiText(view == Screen::Calendar ? strings::Text::HintOpen : strings::Text::HintApply),
-             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true};
+             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true, true};
+  } else if (view == Screen::Calendar) {
+    const char* select = calendarCurrentMonth >= 0 ? uiText(strings::Text::HintChoose) : "";
+    hints = {uiText(strings::Text::Companion), uiText(strings::Text::HintOpen), select, select,
+             calendarHasPrevious, calendarPastMonth >= 0};
+  } else if (view == Screen::PetGoal) {
+    hints = {uiText(strings::Text::HintBack), uiText(strings::Text::HintApply),
+             uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true, true};
   } else if (view == Screen::Error) {
     hints.back = uiText(strings::Text::HintHome);
     if (errorPath[0]) hints.confirm = uiText(strings::Text::HintRetry);
@@ -760,6 +766,9 @@ void drawCalendar() {
   screenTitle(target, uiText(strings::Text::PetCalendar));
   petCalendar::Date date;
   const int32_t today = petDay(date);
+  calendarCurrentMonth = today >= 0 ? petCalendar::monthIndex(date) : -1;
+  if (calendarPastMonth >= calendarCurrentMonth) calendarPastMonth = -1;
+  calendarHasPrevious = false;
   const auto ink = ui::Paint::solid(ui::Color::Black);
   char text[64];
   if (today < 0) {
@@ -768,7 +777,13 @@ void drawCalendar() {
     help.maxLines = 3;
     target.text({40, 132, 448, 130}, uiText(strings::Text::PetDateMissing), help);
   } else {
-    snprintf(text, sizeof(text), "%02u.%04u", date.month, date.year);
+    const bool currentMonth = calendarPastMonth < 0;
+    const int displayedMonth = currentMonth ? calendarCurrentMonth : calendarPastMonth;
+    const auto month = petCalendar::monthStart(displayedMonth);
+    const int32_t firstDay = petCalendar::civilDay(month);
+    const int32_t oldestDay = petCalendar::oldestCompletedDay(petHistory, pet.state().last_qualified_day);
+    calendarHasPrevious = displayedMonth > 0 && oldestDay >= 0 && oldestDay < firstDay;
+    snprintf(text, sizeof(text), "%02u.%04u", month.month, month.year);
     label(target, 40, 106, 448, text, ui::TextAlign::Center);
     const char* const weekdaysEn[] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
     const char* const weekdaysRu[] = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
@@ -776,14 +791,13 @@ void drawCalendar() {
     for (unsigned i = 0; i < 7; ++i) {
       smallLabel(target, 34 + i * 66, 164, 64, weekdays[i], ui::TextAlign::Center);
     }
-    const int32_t firstDay = today - date.day + 1;
     const unsigned firstColumn = petCalendar::weekday(firstDay);
-    for (unsigned day = 1; day <= petCalendar::monthDays(date.year, date.month); ++day) {
+    for (unsigned day = 1; day <= petCalendar::monthDays(month.year, month.month); ++day) {
       const unsigned index = firstColumn + day - 1;
       const int16_t x = 34 + (index % 7) * 66;
       const int16_t y = 210 + (index / 7) * 52;
       const bool done = petCalendar::completed(petHistory, pet.state().last_qualified_day, firstDay + day - 1);
-      if (day == date.day) target.stroke({x, y, 64, 46}, ink, 1);
+      if (currentMonth && day == date.day) target.stroke({x, y, 64, 46}, ink, 1);
       if (done) target.fill({static_cast<int16_t>(x + 11), static_cast<int16_t>(y + 3), 42, 40}, ink, 18);
       ui::TextStyle number{};
       number.align = ui::TextAlign::Center;
@@ -795,16 +809,17 @@ void drawCalendar() {
     smallLabel(target, 40, 541, 224, text);
     snprintf(text, sizeof(text), uiText(strings::Text::PetBestStreak), bestPetStreak);
     smallLabel(target, 272, 541, 216, text);
-    const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
-    const unsigned goal = dailyGoal.forDay(today);
-    snprintf(text, sizeof(text), uiText(strings::Text::PetDayProgress),
-             pages > goal ? goal : pages, goal);
-    smallLabel(target, 40, 580, 448, text);
     smallLabel(target, 40, 613, 448, uiText(strings::Text::PetCalendarLegend));
-    if (dailyGoal.forDay(today + 1) != goal) {
-      snprintf(text, sizeof(text), uiText(strings::Text::PetGoalTomorrow),
-               static_cast<unsigned>(dailyGoal.forDay(today + 1)));
-      smallLabel(target, 40, 646, 448, text);
+    if (currentMonth) {
+      const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
+      const unsigned goal = dailyGoal.forDay(today);
+      snprintf(text, sizeof(text), uiText(strings::Text::PetDayProgress), pages > goal ? goal : pages, goal);
+      smallLabel(target, 40, 580, 448, text);
+      if (dailyGoal.forDay(today + 1) != goal) {
+        snprintf(text, sizeof(text), uiText(strings::Text::PetGoalTomorrow),
+                 static_cast<unsigned>(dailyGoal.forDay(today + 1)));
+        smallLabel(target, 40, 646, 448, text);
+      }
     }
   }
   target.stroke({static_cast<int16_t>(calendarGoalSelected ? 268 : 28), 686, 232, 44}, ink, 2);
@@ -1109,6 +1124,7 @@ void loop() {
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
       if (petSelection == 0) {
         calendarGoalSelected = false;
+        calendarPastMonth = -1;
         drawCalendar();
       } else {
         accessorySelection = equippedAccessory;
@@ -1117,7 +1133,14 @@ void loop() {
     }
   } else if (screen == Screen::Calendar) {
     if (input.wasReleased(InputManager::BTN_BACK)) drawCompanion();
-    else if (previousReleased() || nextReleased()) {
+    else if (calendarHasPrevious && input.wasReleased(InputManager::BTN_UP)) {
+      calendarPastMonth = (calendarPastMonth < 0 ? calendarCurrentMonth : calendarPastMonth) - 1;
+      drawCalendar();
+    } else if (calendarPastMonth >= 0 && input.wasReleased(InputManager::BTN_DOWN)) {
+      ++calendarPastMonth;
+      drawCalendar();
+    } else if (calendarCurrentMonth >= 0 &&
+               (input.wasReleased(InputManager::BTN_LEFT) || input.wasReleased(InputManager::BTN_RIGHT))) {
       calendarGoalSelected = !calendarGoalSelected;
       drawCalendar();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
@@ -1153,8 +1176,10 @@ void loop() {
       } else {
         const int32_t day = petCalendar::civilDay(pendingDate);
         pendingDate.weekday = (petCalendar::weekday(day) + 1) % 7;
-        if (petRtc.set(pendingDate) && petDay(pendingDate) == day) drawCalendar();
-        else drawPetClock(true);
+        if (petRtc.set(pendingDate) && petDay(pendingDate) == day) {
+          calendarPastMonth = -1;
+          drawCalendar();
+        } else drawPetClock(true);
       }
     }
   } else if (screen == Screen::Accessories) {

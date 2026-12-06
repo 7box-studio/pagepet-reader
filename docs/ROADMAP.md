@@ -39,7 +39,7 @@ Confirm opens the current page’s note list, and Back returns from a note to th
 PagePet has a monthly reading calendar, an adjustable daily goal of 1 to 50 pages and a wardrobe with a reading lantern, pocket book and round glasses. The goal is optional, defaults to five pages and is visible from PagePet. Reading and position saving continue if companion state fails.
 
 1. Validate the clock, day rollover, interrupted saves and accessory legibility on both X3 panel variants.
-2. Add month browsing. The calendar already shows a persistent best-streak record and keeps recent completed days visible after a streak ends.
+2. Verify browsing past months with the side buttons and check the saved completion marks and best streak after a break.
 3. Prototype a bookmark that can protect one missed day. Earn it through reading, limit how many can be held, and give protected days their own calendar mark.
 4. Add a wool scarf, a tiny satchel and a reading nook. Try cosmetic unlocks for lifetime reading and books finished.
 

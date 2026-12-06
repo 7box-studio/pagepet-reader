@@ -25,6 +25,20 @@ inline int32_t civilDay(const Date& date) {
 
 inline unsigned weekday(int32_t day) { return (day + 3) % 7; }  // Monday = 0.
 
+inline int monthIndex(const Date& date) {
+  return (date.year - firstYear) * 12 + date.month - 1;
+}
+
+inline Date monthStart(int month) {
+  return {static_cast<uint16_t>(firstYear + month / 12), static_cast<uint8_t>(1 + month % 12), 1, 0, 0, 0, 0};
+}
+
+inline int32_t oldestCompletedDay(uint64_t history, int32_t latest) {
+  if (!history || latest < 0) return -1;
+  for (; history > 1; history >>= 1) --latest;
+  return latest;
+}
+
 inline uint64_t recordDay(uint64_t history, int32_t previous, int32_t day) {
   if (previous < 0 || day - previous >= 64) return 1;
   return (history << (day - previous)) | 1;

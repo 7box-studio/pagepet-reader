@@ -80,5 +80,6 @@ void ReaderChrome::draw(freeink::FreeInkDisplay& display, const ReaderButtonHint
   buttonHint(target, 154, hints.confirm);
   buttonHint(target, 268, hints.previous);
   buttonHint(target, 384, hints.next);
-  if (hints.sides) { sideHint(target, false); sideHint(target, true); }
+  if (hints.previousSide) sideHint(target, false);
+  if (hints.nextSide) sideHint(target, true);
 }
