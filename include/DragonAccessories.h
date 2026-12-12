@@ -55,7 +55,7 @@ inline constexpr char readingCapTiles[][36] = {
     "       ..###o++o....o++o++++++++##",
     "          ..###################.",
 };
-inline constexpr auto readingCap = accessorySprite(90, 32, readingCapTiles);
+inline constexpr auto readingCap = accessorySprite(95, 32, readingCapTiles);
 
 inline constexpr char topHatTiles[][35] = {
     "                    ######",
@@ -80,7 +80,7 @@ inline constexpr char topHatTiles[][35] = {
     "    ###++++o+oo+o+++++++####",
     "       .###############.",
 };
-inline constexpr auto topHat = accessorySprite(88, 22, topHatTiles);
+inline constexpr auto topHat = accessorySprite(93, 22, topHatTiles);
 
 inline constexpr char roundGlassesTiles[][38] = {
     "     ######              ######",
@@ -96,7 +96,7 @@ inline constexpr char roundGlassesTiles[][38] = {
     "    ##o    o##        ##o     o##",
     "      ######            #######",
 };
-inline constexpr auto roundGlasses = accessorySprite(88, 88, roundGlassesTiles);
+inline constexpr auto roundGlasses = accessorySprite(92, 88, roundGlassesTiles);
 
 inline constexpr char squareGlassesTiles[][38] = {
     "    #########           #########",
@@ -111,13 +111,10 @@ inline constexpr char squareGlassesTiles[][38] = {
     "   #o       o#         #o          #",
     "    #########           ###########",
 };
-inline constexpr auto squareGlasses = accessorySprite(88, 88, squareGlassesTiles);
+inline constexpr auto squareGlasses = accessorySprite(92, 88, squareGlassesTiles);
 
 inline constexpr char starMedalTiles[][18] = {
-    " #              #",
-    "  #            #",
-    "  o#          #o",
-    "   #o        o#",
+    "    o        o",
     "    #o      o#",
     "     #o    o#",
     "      #o  o#",
@@ -133,13 +130,10 @@ inline constexpr char starMedalTiles[][18] = {
     "     #o#  #+#",
     "      #    #",
 };
-inline constexpr auto starMedal = accessorySprite(111, 131, starMedalTiles);
+inline constexpr auto starMedal = accessorySprite(111, 137, starMedalTiles);
 
 inline constexpr char ribbonMedalTiles[][18] = {
-    " #+            +#",
-    "  #+          +#",
-    "  #o#        #o#",
-    "   #o#      #o#",
+    "    o+      +o",
     "    #o#    #o#",
     "     #o#  #o#",
     "      #o##o#",
@@ -156,7 +150,7 @@ inline constexpr char ribbonMedalTiles[][18] = {
     "     #o#  #o#",
     "     ##    ##",
 };
-inline constexpr auto ribbonMedal = accessorySprite(111, 132, ribbonMedalTiles);
+inline constexpr auto ribbonMedal = accessorySprite(111, 138, ribbonMedalTiles);
 
 inline constexpr char lanternTiles[][14] = {
     "  ##",
