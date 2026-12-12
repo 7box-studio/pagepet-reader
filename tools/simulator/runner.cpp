@@ -34,6 +34,8 @@ const char* screenName() {
     case Screen::Contents: return "contents";
     case Screen::Note: return "note";
     case Screen::ReadingSettings: return "settings";
+    case Screen::Settings: return "device-settings";
+    case Screen::Language: return "language";
     case Screen::Companion: return "companion";
     case Screen::Calendar: return "calendar";
     case Screen::Accessories: return "accessories";

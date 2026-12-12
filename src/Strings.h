@@ -12,7 +12,7 @@ enum class Text : uint8_t {
   NoCard,
   NoBooks,
   Companion,
-  Language,
+  InterfaceLanguage,
   Resume,
   NoResume,
   OpenError,
@@ -86,13 +86,19 @@ enum class Text : uint8_t {
   PetGoalHelp,
   PetGoalError,
   PetBestStreak,
+  DeviceSettings,
+  LanguageName,
+  ClockUnset,
+  SettingsError,
+  PetSetClock,
+  PetGoalReached,
   Count,
 };
 
 inline const char* tr(Text key, Language language) {
   static constexpr const char* EN[] = {
       "PagePet Reader", "Books", "Insert a microSD card", "Add .txt or .epub books to the card",
-      "PagePet", "Language: English", "Resume: %s", "No saved book",
+      "PagePet", "Language", "Resume: %s", "No saved book",
       "Could not open this book",
       "Could not load this page", "Pages read: %lu", "Level: %u", "XP: %lu", "This session: %u", "Reading settings", "Text size", "Small",
       "Standard", "Rebuilding pages...",
@@ -115,11 +121,12 @@ inline const char* tr(Text key, Language language) {
       "Equipped", "Unlocks at %u pages", "Could not save accessory.", "Back",
       "Daily goal", "%u pages", "Tomorrow's goal: %u pages",
       "The new goal applies from the next local day.", "Could not save the daily goal.",
-      "Best: %u days",
+      "Best: %u days", "Settings", "English", "Not set",
+      "Could not save. Press Apply to retry.", "Set the clock in Calendar", "Daily goal met",
   };
   static constexpr const char* RU[] = {
       "PagePet Reader", "Книги", "Вставьте карту microSD", "Добавьте .txt или .epub на карту",
-      "PagePet", "Язык: Русский", "Продолжить: %s", "Нет сохранённой книги",
+      "PagePet", "Язык", "Продолжить: %s", "Нет сохранённой книги",
       "Не удалось открыть книгу",
       "Не удалось загрузить страницу", "Прочитано страниц: %lu", "Уровень: %u", "Опыт: %lu", "За сеанс: %u", "Настройки чтения", "Размер текста",
       "Мелкий", "Стандартный", "Перестраиваем страницы...",
@@ -142,7 +149,8 @@ inline const char* tr(Text key, Language language) {
       "Выбран", "Откроется после %u стр.", "Не удалось сохранить аксессуар.", "Назад",
       "Цель дня", "%u стр.", "Цель на завтра: %u стр.",
       "Новая цель действует со следующего дня.", "Не удалось сохранить цель дня.",
-      "Рекорд: %u дн.",
+      "Рекорд: %u дн.", "Настройки", "Русский", "Не настроены",
+      "Ошибка записи. Повторите сохранение.", "Настройте часы в календаре", "Цель дня выполнена",
   };
   static_assert(sizeof(EN) / sizeof(EN[0]) == static_cast<unsigned>(Text::Count));
   static_assert(sizeof(RU) / sizeof(RU[0]) == static_cast<unsigned>(Text::Count));

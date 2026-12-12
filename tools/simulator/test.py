@@ -281,9 +281,37 @@ def main():
                 return backend.ready()
 
             state, _ = key("left")
-            assert state["selection"] == 3  # language row
+            assert state["selection"] == 3
+            assert key("ok")[0]["screen"] == "device-settings"
+            assert key("ok")[0]["screen"] == "language"
+            key("down")
+            assert key("back")[0]["language"] == 0
+            key("ok")
+            key("down")
+            key("card-off")
             state, _ = key("ok")
-            assert state["language"] == 1
+            assert state["language"] == 0 and state["screen"] == "language"
+            key("card-on")
+            state, _ = key("ok")
+            assert state["language"] == 1 and state["screen"] == "device-settings"
+            key("down")
+            assert key("ok")[0]["screen"] == "settings"
+            key("down")
+            assert key("ok")[0]["textSize"] == 0
+            key("ok")
+            key("down")
+            assert key("ok")[0]["textSize"] == 1
+            key("down")
+            assert key("ok")[0]["screen"] == "pet-clock"
+            assert key("back")[0]["screen"] == "device-settings"
+            _, settings_frame = key("ok")
+            save_png(settings_frame, Path("/tmp/pagepet-device-clock.png"))
+            for _ in range(4):
+                assert key("ok")[0]["screen"] == "pet-clock"
+            state, settings_frame = key("ok")
+            assert state["screen"] == "device-settings"
+            save_png(settings_frame, Path("/tmp/pagepet-device-settings.png"))
+            assert key("back")[0]["screen"] == "home"
             key("right")
             state, _ = key("ok")
             assert state["screen"] == "library" and state["libraryCount"] == 3
@@ -340,12 +368,20 @@ def main():
             assert state_file.read_bytes() != persisted
 
             before = state["character"]
+            builds = state["builds"]
+            key("ok")
+            state, _ = key("ok")
+            assert state["screen"] == "reading" and state["character"] == before and state["builds"] == builds
             state, _ = key("ok")
             assert state["screen"] == "settings"
             key("left")
             state, _ = key("ok")
             assert state["screen"] == "reading" and state["textSize"] == 0
             assert 0 < state["character"] <= before
+            pet_pages = state["petPages"]
+            key("advance")
+            state, _ = key("down")
+            assert state["petPages"] == pet_pages + 1
             character = state["character"]
             state, _ = key("power")
             assert state["sleeping"]
@@ -361,7 +397,7 @@ def main():
             key("down")
             key("down")
             state, pet = key("ok")
-            assert state["screen"] == "companion" and state["petPages"] == 1
+            assert state["screen"] == "companion" and state["petPages"] == pet_pages + 1
             save_png(pet, Path("/tmp/pagepet-simulator-pet.png"))
             # Guard the real bug found by the simulator: the flash sprite
             # must be upright, centered, and above the labels in portrait.

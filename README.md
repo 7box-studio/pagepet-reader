@@ -25,7 +25,7 @@ This is an early development build. It currently provides:
 - Contextual labels for the four front buttons and arrows beside the side buttons.
 - Retry and return-home actions on book, page, and cache errors.
 
-The interface defaults to **English**. To switch to Russian, select **Language: English** on the home screen with Up/Down and press Confirm. The choice is saved on microSD. Select **Язык: Русский** the same way to switch back.
+The interface defaults to **English**. Open **Settings → Language**, select **Русский** and press Confirm to save the choice to microSD. To switch back, open **Настройки → Язык** and select **English**.
 
 Hardware reading, sleep, recovery, and both known X3 display-controller variants still need device validation. Native EPUB support is experimental; device performance measurements are pending. This build is not a stable daily-use release. See the [development priorities](docs/ROADMAP.md).
 
@@ -47,12 +47,13 @@ Screenshots show the actual 528×792 framebuffer from the desktop simulator with
 
 | Screen | Controls |
 | --- | --- |
-| Home | Continue reading, Library, PagePet, and language. Confirm activates the selected row; Back resumes the saved book directly. |
+| Home | Continue reading, Library, PagePet, and Settings. Confirm activates the selected row. Back resumes the saved book directly. |
+| Settings | Choose language, preview and change the default text size, or set the local clock. Back returns Home. |
 | Library | Up/Down or Left/Right selects a folder/book; Confirm opens it. Back goes to the parent folder, or Home from the card root. |
 | Reading | Side buttons or front Left/Right: previous/next page. Confirm opens the reading menu when the book has contents or the page has footnotes. Otherwise it opens text settings. Back: return to the book's folder with that book selected. The bottom boxes name each front button's action. |
 | Reading menu | Up/Down selects a footnote, Contents, or text settings. Confirm opens the selection. In a footnote, the page buttons turn pages and Back returns to the source page. |
 | Contents | Up/Down selects a chapter or section. Confirm jumps to it and saves the new position. Back returns to the book at the current position. |
-| PagePet | Back: return Home. |
+| PagePet | View today's progress and open the calendar or accessories. Back returns Home. |
 | Error | Confirm: retry the failed book or page. Back: return Home. |
 | Any screen | Power button: sleep. |
 

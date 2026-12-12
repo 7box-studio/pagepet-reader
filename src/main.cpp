@@ -34,7 +34,8 @@ constexpr uint32_t STATE_MAGIC = READING_STATE_MAGIC;
 constexpr uint32_t STATE_VERSION = READING_STATE_VERSION;
 constexpr uint32_t SETTINGS_MAGIC = 0x50504c31;
 constexpr uint32_t SETTINGS_VERSION = 2;
-enum HomeItem : uint8_t { ResumeItem, LibraryItem, PetItem, LanguageItem, HomeItemCount };
+enum HomeItem : uint8_t { ResumeItem, LibraryItem, PetItem, SettingsItem, HomeItemCount };
+enum SettingsItemIndex : uint8_t { LanguageItem, TextSizeItem, ClockItem, SettingsItemCount };
 
 using SavedState = ReadingState;
 
@@ -102,7 +103,7 @@ size_t dateField = 0;
 
 enum class Screen : uint8_t {
   Home, Library, Reading, ReadingSettings, ReadingMenu, Contents, Note, Companion, Calendar,
-  Accessories, PetClock, PetGoal, Error
+  Accessories, PetClock, PetGoal, Settings, Language, Error
 };
 Screen screen = Screen::Home;
 bool cardReady = false;
@@ -111,6 +112,11 @@ SavedState saved{};
 strings::Language language = strings::Language::English;
 TextReader::TextSize textSize = TextReader::TextSize::Standard;
 TextReader::TextSize pendingTextSize = TextReader::TextSize::Standard;
+Screen textSettingsParent = Screen::Reading;
+Screen clockParent = Screen::Calendar;
+size_t settingsSelection = LanguageItem;
+strings::Language pendingLanguage = strings::Language::English;
+bool textSizeUnsaved = false;
 uint32_t lastStateWriteMs = 0;
 bool wakePowerReleasePending = true;
 char errorText[64]{};
@@ -171,8 +177,11 @@ void drawChrome(Screen view) {
   } else if (view == Screen::Note) {
     hints = {uiText(strings::Text::HintRead), "", uiText(strings::Text::HintPrevious),
              uiText(strings::Text::HintNext), true, true};
-  } else if (view == Screen::ReadingSettings) {
-    hints = {uiText(strings::Text::HintRead), uiText(strings::Text::HintApply),
+  } else if (view == Screen::Settings || view == Screen::Language || view == Screen::ReadingSettings) {
+    hints = {uiText(view == Screen::Settings ? strings::Text::HintHome :
+                    view == Screen::ReadingSettings && textSettingsParent == Screen::Reading
+                        ? strings::Text::HintRead : strings::Text::HintBack),
+             uiText(view == Screen::Settings ? strings::Text::HintOpen : strings::Text::HintApply),
              uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true, true};
   } else if (view == Screen::Companion || view == Screen::Accessories || view == Screen::PetClock) {
     hints = {uiText(view == Screen::Companion ? strings::Text::HintHome :
@@ -249,7 +258,7 @@ void drawHome() {
     if (!resumable && selection == ResumeItem) selection = LibraryItem;
     constexpr int rowY[] = {126, 284, 368, 452};
     const strings::Text names[] = {strings::Text::ContinueReading, strings::Text::Library,
-                                   strings::Text::Companion, strings::Text::Language};
+                                   strings::Text::Companion, strings::Text::DeviceSettings};
     for (size_t i = 0; i < HomeItemCount; ++i) {
       if (i == ResumeItem) {
         target.stroke({28, 110, 472, 126}, ui::Paint::solid(ui::Color::Black), 1);
@@ -371,6 +380,7 @@ bool readSettings(const char* path) {
       candidate.checksum != checksum(&candidate, offsetof(SavedSettings, checksum))) return false;
   language = static_cast<strings::Language>(candidate.language);
   textSize = static_cast<TextReader::TextSize>(candidate.textSize);
+  textSizeUnsaved = false;
   return true;
 }
 
@@ -378,17 +388,19 @@ void loadSettings() {
   if (!readSettings(SETTINGS_PATH)) readSettings("/.pagepet/settings.dat.bak");
 }
 
-void saveSettings() {
-  if (!cardReady) return;
+bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSize) {
+  if (!cardReady) return false;
   SavedSettings value{};
   value.magic = SETTINGS_MAGIC;
   value.version = SETTINGS_VERSION;
-  value.language = static_cast<uint32_t>(language);
-  value.textSize = static_cast<uint32_t>(textSize);
+  value.language = static_cast<uint32_t>(newLanguage);
+  value.textSize = static_cast<uint32_t>(newTextSize);
   value.checksum = checksum(&value, offsetof(SavedSettings, checksum));
-  if (!writeAtomic(card, SETTINGS_PATH, &value, sizeof(value))) {
-    Serial.printf("[settings] save failed\n");
-  }
+  if (!writeAtomic(card, SETTINGS_PATH, &value, sizeof(value))) return false;
+  language = newLanguage;
+  textSize = newTextSize;
+  textSizeUnsaved = false;
+  return true;
 }
 
 void rememberReadingPosition() {
@@ -400,8 +412,9 @@ void rememberReadingPosition() {
 }
 
 void saveState(bool force = false) {
-  if (!cardReady || !saved.path[0] || (screen != Screen::Reading && screen != Screen::ReadingSettings &&
-                                       screen != Screen::ReadingMenu && screen != Screen::Contents)) return;
+  const bool inBook = screen == Screen::Reading || screen == Screen::ReadingMenu || screen == Screen::Contents ||
+                      (screen == Screen::ReadingSettings && textSettingsParent == Screen::Reading);
+  if (!cardReady || !saved.path[0] || !inBook) return;
   if (!force && millis() - lastStateWriteMs < 15000) return;
   saved.checksum = readingStateChecksum(&saved, offsetof(SavedState, checksum));
   if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved))) lastStateWriteMs = millis();
@@ -553,6 +566,51 @@ const char* textSizeLabel(TextReader::TextSize value) {
                                                      : strings::Text::TextSizeStandard);
 }
 
+void drawSettings() {
+  screen = Screen::Settings;
+  display.clearScreen();
+  auto target = canvas();
+  screenTitle(target, uiText(strings::Text::DeviceSettings));
+  const strings::Text items[] = {strings::Text::InterfaceLanguage, strings::Text::TextSize,
+                                 strings::Text::PetClock};
+  char clock[32];
+  petCalendar::Date date;
+  if (petDay(date) >= 0) {
+    snprintf(clock, sizeof(clock), "%02u.%02u.%04u  %02u:%02u",
+             date.day, date.month, date.year, date.hour, date.minute);
+  } else {
+    snprintf(clock, sizeof(clock), "%s", uiText(strings::Text::ClockUnset));
+  }
+  const char* values[] = {uiText(strings::Text::LanguageName), textSizeLabel(textSize), clock};
+  for (size_t i = 0; i < SettingsItemCount; ++i) {
+    const int16_t y = 112 + i * 94;
+    if (settingsSelection == i) focusRow(target, y, 82);
+    label(target, 48, y + 8, 432, uiText(items[i]));
+    smallLabel(target, 48, y + 44, 432, values[i]);
+  }
+  drawChrome(screen);
+  display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
+void drawLanguage(bool failed = false) {
+  screen = Screen::Language;
+  display.clearScreen();
+  auto target = canvas();
+  screenTitle(target, uiText(strings::Text::InterfaceLanguage));
+  const strings::Language choices[] = {strings::Language::English, strings::Language::Russian};
+  for (size_t i = 0; i < 2; ++i) {
+    const int16_t y = 112 + i * 76;
+    if (pendingLanguage == choices[i]) focusRow(target, y, 64);
+    label(target, 48, y + 16, 300, strings::tr(strings::Text::LanguageName, choices[i]));
+    if (language == choices[i]) {
+      smallLabel(target, 348, y + 19, 132, uiText(strings::Text::CurrentSize), ui::TextAlign::Right);
+    }
+  }
+  if (failed) smallLabel(target, 40, 286, 448, uiText(strings::Text::SettingsError));
+  drawChrome(screen);
+  display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
 size_t readingSettingsRow() {
   return reader.noteCount() + (reader.contentsCount() ? 1 : 0);
 }
@@ -612,7 +670,7 @@ bool renderReadingPage() {
   return false;
 }
 
-void drawReadingSettings() {
+void drawReadingSettings(bool failed = false) {
   screen = Screen::ReadingSettings;
   display.clearScreen();
   auto target = canvas();
@@ -623,7 +681,7 @@ void drawReadingSettings() {
     const int16_t y = 154 + i * 76;
     if (pendingTextSize == sizes[i]) focusRow(target, y, 64);
     label(target, 48, y + 16, 300, textSizeLabel(sizes[i]));
-    if (textSize == sizes[i]) {
+    if (textSize == sizes[i] && !textSizeUnsaved) {
       smallLabel(target, 348, y + 19, 132, uiText(strings::Text::CurrentSize), ui::TextAlign::Right);
     }
   }
@@ -634,12 +692,33 @@ void drawReadingSettings() {
   preview.maxLines = 6;
   target.text({40, 402, 448, 200}, uiText(strings::Text::PreviewPassage), preview);
   target.setFont(ui::kReaderFont);
-  smallLabel(target, 40, 664, 448, uiText(strings::Text::PositionKept));
+  smallLabel(target, 40, 664, 448,
+             uiText(failed ? strings::Text::SettingsError : strings::Text::PositionKept));
   drawChrome(Screen::ReadingSettings);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
 
-bool applyTextSize() {
+void openTextSettings(Screen parent) {
+  textSettingsParent = parent;
+  pendingTextSize = textSize;
+  drawReadingSettings(textSizeUnsaved);
+}
+
+void returnFromTextSettings() {
+  if (textSettingsParent == Screen::Settings) drawSettings();
+  else {
+    screen = Screen::Reading;
+    renderReadingPage();
+  }
+}
+
+void applyTextSize() {
+  if (textSettingsParent == Screen::Settings || pendingTextSize == textSize) {
+    if ((pendingTextSize == textSize && !textSizeUnsaved) || saveSettings(language, pendingTextSize)) {
+      returnFromTextSettings();
+    } else drawReadingSettings(true);
+    return;
+  }
   saveState(true);
   const uint32_t offset = reader.characterOffset();
   const uint32_t spine = reader.spine();
@@ -648,21 +727,21 @@ bool applyTextSize() {
   reader.close();
   if (!reader.open(card, display, path, offset, display.getDisplayHeight(), display.getDisplayWidth(), pendingTextSize, spine)) {
     showError(uiText(strings::Text::OpenError), path);
-    return false;
+    return;
   }
-  textSize = pendingTextSize;
-  pet.beginSession(millis());
-  saveSettings();
   screen = Screen::Reading;
-  if (!reader.render(display)) {
-    char failedPath[sizeof(saved.path)]{};
-    snprintf(failedPath, sizeof(failedPath), "%s", reader.path());
+  if (!renderReadingPage()) {
     reader.close();
-    showError(uiText(strings::Text::PageError), failedPath);
-    return false;
+    return;
   }
+  pet.beginSession(millis());
+  petRenderedPage();
   saveState(true);
-  return true;
+  if (!saveSettings(language, pendingTextSize)) {
+    textSize = pendingTextSize;
+    textSizeUnsaved = true;
+    drawReadingSettings(true);
+  }
 }
 
 void closeBook() {
@@ -731,18 +810,29 @@ void drawCompanion() {
   drawAccessory(target, equippedAccessory, 406, 244);
   const int contentWidth = target.logicalWidth() - 48;
   char progress[64];
-  snprintf(progress, sizeof(progress), uiText(strings::Text::PagesRead),
-           static_cast<unsigned long>(pet.state().valid_pages));
-  label(target, 24, 340, contentWidth, progress, ui::TextAlign::Center);
+  petCalendar::Date date;
+  const int32_t today = petDay(date);
+  if (today >= 0) {
+    const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
+    const unsigned goal = dailyGoal.forDay(today);
+    if (pages >= goal) snprintf(progress, sizeof(progress), "%s", uiText(strings::Text::PetGoalReached));
+    else snprintf(progress, sizeof(progress), uiText(strings::Text::PetDayProgress), pages, goal);
+    label(target, 24, 340, contentWidth, progress, ui::TextAlign::Center);
+  } else {
+    label(target, 24, 340, contentWidth, uiText(strings::Text::PetSetClock), ui::TextAlign::Center);
+  }
   snprintf(progress, sizeof(progress), uiText(strings::Text::PetLevel),
            static_cast<unsigned>(companion::levelForXp(pet.state().total_xp)));
-  label(target, 24, 376, contentWidth, progress, ui::TextAlign::Center);
+  smallLabel(target, 40, 398, 212, progress);
   snprintf(progress, sizeof(progress), uiText(strings::Text::PetXp),
            static_cast<unsigned long>(pet.state().total_xp));
-  label(target, 24, 412, contentWidth, progress, ui::TextAlign::Center);
+  smallLabel(target, 276, 398, 212, progress);
+  snprintf(progress, sizeof(progress), uiText(strings::Text::PagesRead),
+           static_cast<unsigned long>(pet.state().valid_pages));
+  smallLabel(target, 40, 436, 448, progress);
   snprintf(progress, sizeof(progress), uiText(strings::Text::SessionPages),
            static_cast<unsigned>(pet.state().session_pages));
-  label(target, 24, 448, contentWidth, progress, ui::TextAlign::Center);
+  smallLabel(target, 40, 474, 448, progress);
   const strings::Text actions[] = {strings::Text::PetCalendar, strings::Text::PetAccessories};
   for (size_t i = 0; i < 2; ++i) {
     const int16_t y = 514 + i * 74;
@@ -905,6 +995,19 @@ void drawPetClock(bool failed = false) {
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
 
+void openClock(Screen parent) {
+  clockParent = parent;
+  if (petDay(pendingDate) < 0) pendingDate = {2026, 1, 1, 12, 0, 0, 0};
+  pendingDate.second = 0;
+  dateField = 0;
+  drawPetClock();
+}
+
+void returnFromClock() {
+  if (clockParent == Screen::Settings) drawSettings();
+  else drawCalendar();
+}
+
 void adjustPetClock(int step) {
   const auto wrap = [step](int value, int min, int max) {
     return min + (value - min + step + (max - min + 1)) % (max - min + 1);
@@ -972,19 +1075,40 @@ void loop() {
       const bool forward = nextReleased();
       selection = forward ? (selection + 1) % HomeItemCount
                           : (selection + HomeItemCount - 1) % HomeItemCount;
-      if (selection == ResumeItem && !canResume()) selection = forward ? LibraryItem : LanguageItem;
+      if (selection == ResumeItem && !canResume()) selection = forward ? LibraryItem : SettingsItem;
       drawHome();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
-      if (selection == LanguageItem) {
-        language = language == strings::Language::English ? strings::Language::Russian : strings::Language::English;
-        saveSettings();
-        drawHome();
+      if (selection == SettingsItem) {
+        settingsSelection = LanguageItem;
+        drawSettings();
       } else if (selection == PetItem) {
         petSelection = 0;
         drawCompanion();
       } else if (selection == LibraryItem) openLibrary();
       else if (canResume()) openBook(saved.path);
     } else if (input.wasReleased(InputManager::BTN_BACK) && canResume()) openBook(saved.path);
+  } else if (screen == Screen::Settings) {
+    if (input.wasReleased(InputManager::BTN_BACK)) drawHome();
+    else if (previousReleased() || nextReleased()) {
+      settingsSelection = (settingsSelection + (nextReleased() ? 1 : SettingsItemCount - 1)) % SettingsItemCount;
+      drawSettings();
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      if (settingsSelection == LanguageItem) {
+        pendingLanguage = language;
+        drawLanguage();
+      } else if (settingsSelection == TextSizeItem) openTextSettings(Screen::Settings);
+      else openClock(Screen::Settings);
+    }
+  } else if (screen == Screen::Language) {
+    if (input.wasReleased(InputManager::BTN_BACK)) drawSettings();
+    else if (previousReleased() || nextReleased()) {
+      pendingLanguage = pendingLanguage == strings::Language::English ? strings::Language::Russian
+                                                                      : strings::Language::English;
+      drawLanguage();
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      if (pendingLanguage == language || saveSettings(pendingLanguage, textSize)) drawSettings();
+      else drawLanguage(true);
+    }
   } else if (screen == Screen::Library) {
     if (input.wasReleased(InputManager::BTN_BACK)) {
       if (library.atRoot()) drawHome();
@@ -1018,8 +1142,7 @@ void loop() {
         readingMenuSelection = 0;
         drawReadingMenu();
       } else {
-        pendingTextSize = textSize;
-        drawReadingSettings();
+        openTextSettings(Screen::Reading);
       }
     } else if (previousReleased()) {
       const auto move = reader.previous(display);
@@ -1054,8 +1177,7 @@ void loop() {
       drawReadingMenu();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
       if (readingMenuSelection == readingSettingsRow()) {
-        pendingTextSize = textSize;
-        drawReadingSettings();
+        openTextSettings(Screen::Reading);
       } else if (readingMenuSelection == reader.noteCount()) {
         contentsSelection = 0;
         drawContents();
@@ -1107,12 +1229,11 @@ void loop() {
     }
   } else if (screen == Screen::ReadingSettings) {
     if (input.wasReleased(InputManager::BTN_BACK)) {
-      screen = Screen::Reading;
-      renderReadingPage();
+      returnFromTextSettings();
     } else if (previousReleased() || nextReleased()) {
       pendingTextSize = pendingTextSize == TextReader::TextSize::Small ? TextReader::TextSize::Standard
                                                                         : TextReader::TextSize::Small;
-      drawReadingSettings();
+      drawReadingSettings(textSizeUnsaved);
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
       applyTextSize();
     }
@@ -1145,13 +1266,11 @@ void loop() {
       drawCalendar();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
       if (calendarGoalSelected) {
-        pendingGoal = dailyGoal.after;
+        petCalendar::Date date;
+        pendingGoal = dailyGoal.forDay(petDay(date) + 1);
         drawPetGoal();
       } else {
-        if (petDay(pendingDate) < 0) pendingDate = {2026, 1, 1, 12, 0, 0, 0};
-        pendingDate.second = 0;
-        dateField = 0;
-        drawPetClock();
+        openClock(Screen::Calendar);
       }
     }
   } else if (screen == Screen::PetGoal) {
@@ -1165,7 +1284,7 @@ void loop() {
       else drawPetGoal(true);
     }
   } else if (screen == Screen::PetClock) {
-    if (input.wasReleased(InputManager::BTN_BACK)) drawCalendar();
+    if (input.wasReleased(InputManager::BTN_BACK)) returnFromClock();
     else if (previousReleased() || nextReleased()) {
       adjustPetClock(previousReleased() ? 1 : -1);
       drawPetClock();
@@ -1178,7 +1297,7 @@ void loop() {
         pendingDate.weekday = (petCalendar::weekday(day) + 1) % 7;
         if (petRtc.set(pendingDate) && petDay(pendingDate) == day) {
           calendarPastMonth = -1;
-          drawCalendar();
+          returnFromClock();
         } else drawPetClock(true);
       }
     }
