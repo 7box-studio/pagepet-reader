@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <BoardConfig.h>
+#include <DragonAccessories.h>
 #include <DragonSprite.h>
 #include <FreeInkDisplay.h>
 #include <FreeInkUIDisplayTarget.h>
@@ -822,83 +823,31 @@ void retryError() {
   }
 }
 
+template <typename Sprite>
+void drawDragonAccessory(ui::DisplayTarget& target, int16_t x, int16_t y, const Sprite& sprite) {
+  const ui::Rect bounds{static_cast<int16_t>(x + sprite.x), static_cast<int16_t>(y + sprite.y),
+                        Sprite::width, Sprite::height};
+  target.bitmap(bounds, {sprite.paper.data(), Sprite::width, Sprite::height, ui::BitmapFormat::BW1, true},
+                ui::BitmapMode::Center, ui::Paint::solid(ui::Color::White));
+  target.bitmap(bounds, {sprite.ink.data(), Sprite::width, Sprite::height, ui::BitmapFormat::BW1, true},
+                ui::BitmapMode::Center);
+}
+
 void drawDragon(ui::DisplayTarget& target, int16_t y, uint32_t outfit) {
   const int16_t x = (target.logicalWidth() - dragon_art::kWidth) / 2;
   // The bitmap and every piece of clothing share the dragon's coordinates.
   target.bitmap({x, y, dragon_art::kWidth, dragon_art::kHeight},
                 {dragon_art::kBitmap, dragon_art::kWidth, dragon_art::kHeight,
                  ui::BitmapFormat::Mask1, true}, ui::BitmapMode::Center);
-  const auto ink = ui::Paint::solid(ui::Color::Black);
-  const auto paper = ui::Paint::solid(ui::Color::White);
-  const auto rect = [x, y](int16_t dx, int16_t dy, int16_t width, int16_t height) {
-    return ui::Rect{static_cast<int16_t>(x + dx), static_cast<int16_t>(y + dy), width, height};
-  };
-  const auto point = [x, y](int16_t dx, int16_t dy) {
-    return ui::Point{static_cast<int16_t>(x + dx), static_cast<int16_t>(y + dy)};
-  };
-  const auto patch = [&](ui::Rect shape, uint8_t radius = 0) {
-    target.fill(shape, paper, radius);
-    target.stroke(shape, ink, 3, radius);
-  };
-
-  if (outfit & accessoryBit(ReadingCap)) {
-    patch(rect(85, 30, 79, 31), 15);
-    target.line(point(93, 48), point(155, 48), 2, ink);
-    target.fill(rect(87, 55, 95, 8), ink, 4);
-  } else if (outfit & accessoryBit(TopHat)) {
-    patch(rect(96, 14, 62, 48), 7);
-    target.fill(rect(97, 47, 60, 9), ink);
-    patch(rect(81, 55, 93, 10), 5);
-  }
-
-  const uint32_t eyewear = outfit & (accessoryBit(RoundGlasses) | accessoryBit(SquareGlasses));
-  if (eyewear) {
-    target.line(point(76, 97), point(88, 102), 3, ink);
-    target.line(point(161, 102), point(174, 97), 3, ink);
-    target.line(point(113, 101), point(134, 101), 3, ink);
-    const uint8_t radius = eyewear & accessoryBit(RoundGlasses) ? 14 : 3;
-    for (int16_t lens : {int16_t{80}, int16_t{130}}) {
-      const auto frame = rect(lens, 88, 34, 30);
-      target.stroke(frame, paper, 5, radius);
-      target.stroke(frame, ink, 3, radius);
-    }
-  }
-
-  const uint32_t medal = outfit & (accessoryBit(StarMedal) | accessoryBit(RibbonMedal));
-  if (medal) {
-    target.line(point(106, 138), point(124, 164), 7, paper);
-    target.line(point(145, 136), point(124, 164), 7, paper);
-    target.line(point(106, 138), point(124, 164), 3, ink);
-    target.line(point(145, 136), point(124, 164), 3, ink);
-    patch(rect(109, 154, 30, 30), 15);
-    if (medal & accessoryBit(StarMedal)) {
-      const ui::Point star[] = {point(124, 159), point(127, 165), point(134, 166), point(129, 171),
-                                point(130, 178), point(124, 175), point(118, 178), point(119, 171),
-                                point(114, 166), point(121, 165), point(124, 159)};
-      for (size_t i = 1; i < sizeof(star) / sizeof(star[0]); ++i) target.line(star[i - 1], star[i], 2, ink);
-    } else {
-      target.stroke(rect(118, 161, 12, 12), ink, 2, 5);
-      target.line(point(118, 180), point(115, 191), 3, ink);
-      target.line(point(129, 180), point(132, 191), 3, ink);
-    }
-  }
-
-  if (outfit & accessoryBit(Lantern)) {
-    // The handle meets the raised paw. Leave the arm and face visible.
-    target.stroke(rect(192, 131, 17, 21), paper, 5, 7);
-    target.stroke(rect(192, 131, 17, 21), ink, 3, 7);
-    patch(rect(185, 148, 30, 36), 3);
-    target.fill(rect(181, 146, 38, 6), ink, 2);
-    target.fill(rect(181, 180, 38, 6), ink, 2);
-    target.fill(rect(197, 160, 7, 13), ink, 3);
-  } else if (outfit & accessoryBit(PocketBook)) {
-    patch(rect(166, 128, 49, 33), 4);
-    target.line(point(190, 130), point(190, 158), 2, ink);
-    target.line(point(171, 139), point(184, 139), 2, ink);
-    target.line(point(196, 139), point(209, 139), 2, ink);
-    target.line(point(171, 147), point(184, 147), 2, ink);
-    target.line(point(196, 147), point(209, 147), 2, ink);
-  }
+  using namespace dragon_art;
+  if (outfit & accessoryBit(ReadingCap)) drawDragonAccessory(target, x, y, readingCap);
+  if (outfit & accessoryBit(TopHat)) drawDragonAccessory(target, x, y, topHat);
+  if (outfit & accessoryBit(RoundGlasses)) drawDragonAccessory(target, x, y, roundGlasses);
+  if (outfit & accessoryBit(SquareGlasses)) drawDragonAccessory(target, x, y, squareGlasses);
+  if (outfit & accessoryBit(StarMedal)) drawDragonAccessory(target, x, y, starMedal);
+  if (outfit & accessoryBit(RibbonMedal)) drawDragonAccessory(target, x, y, ribbonMedal);
+  if (outfit & accessoryBit(Lantern)) drawDragonAccessory(target, x, y, lantern);
+  if (outfit & accessoryBit(PocketBook)) drawDragonAccessory(target, x, y, pocketBook);
 }
 
 void drawCompanion() {
