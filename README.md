@@ -43,9 +43,9 @@ Home gives the last book its own reading card. A solid outline and black spine m
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/pagepet-en.png" alt="PagePet dragon with a lantern and 3 of 5 pages read today" width="160">
+  <img src="docs/screenshots/pagepet-en.png" alt="PagePet dragon wearing a cap, glasses and a medal and holding a lantern" width="160">
   <img src="docs/screenshots/pagepet-calendar-en.png" alt="Reading calendar with two completed days and a two-day streak" width="160">
-  <img src="docs/screenshots/pagepet-accessories-en.png" alt="Accessories with the lantern equipped and the book and glasses locked" width="160">
+  <img src="docs/screenshots/pagepet-accessories-en.png" alt="Accessories with an outfit preview on the dragon" width="160">
 </p>
 
 Screenshots show the actual 528×792 framebuffer from the desktop simulator with sample books; physical e-ink appearance still needs device validation.
@@ -84,7 +84,7 @@ The calendar shows the best streak alongside the current one. The record is save
 
 If the calendar asks for the date, open **Clock**. Use Up/Down to change a field and Confirm to move to the next field and save. Set the X3 clock to local time. Reading still earns XP and accessory unlocks when the clock is unavailable.
 
-The reading lantern, pocket book and round glasses unlock after 5, 20 and 50 credited pages. Open **PagePet → Accessories** and confirm an available item to display it beside the dragon. PagePet progress, calendar marks and the equipped item are stored on the microSD card.
+Open **PagePet → Accessories** to preview hats, glasses, medals and items the dragon can hold. The first cap unlocks at 10 credited pages and the star medal at 25. Select one item of each kind to wear them together. Confirm an equipped item to remove it. PagePet progress, calendar marks and the outfit are stored on the microSD card.
 
 ## Build
 

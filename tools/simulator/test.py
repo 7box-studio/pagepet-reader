@@ -217,6 +217,12 @@ def test_pet_calendar(binary):
             save_png(wardrobe, Path("/tmp/pagepet-accessories.png"))
             key("down")
             assert key("ok")[0]["petAccessory"] == 1
+            # Try on the hat, then equip it without replacing the lantern.
+            assert key("ok")[0]["screen"] == "accessories"
+            for _ in range(3):
+                state, cap_preview = key("down")
+            assert state["petOutfit"] == 1 << 1 and cap_preview != wardrobe
+            assert key("ok")[0]["petOutfit"] == (1 << 1) | (1 << 4)
             key("up")
             assert key("ok")[0]["screen"] == "calendar"
             key("right")
@@ -228,6 +234,7 @@ def test_pet_calendar(binary):
             assert (state["petDailyGoal"], state["petNextGoal"], state["petStreak"]) == (5, 3, 2)
             state, _ = key("restart")
             assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (1, 2, "3")
+            assert state["petOutfit"] == (1 << 1) | (1 << 4)
             assert (state["petDailyGoal"], state["petNextGoal"]) == (5, 3)
             state, _ = key("clock 2028-03-02T00:00")
             assert (state["petDailyGoal"], state["petStreak"]) == (3, 2)
@@ -247,13 +254,15 @@ def test_pet_calendar(binary):
             backup = record.with_suffix(".dat.bak")
             latest_journal = backup.read_bytes()
             for size, goal in [(58, 3), (50, 5)]:
-                previous_journal = latest_journal[:size]
+                previous_journal = bytearray(latest_journal[:size])
+                previous_journal[46:50] = (1).to_bytes(4, "little")  # Legacy single-item ID
                 checksum = 2166136261
                 for byte in previous_journal:
                     checksum = ((checksum ^ byte) * 16777619) & 0xFFFFFFFF
                 backup.write_bytes(previous_journal + checksum.to_bytes(4, "little"))
                 state, _ = key("restart")
                 assert (state["petAccessory"], state["petHistory"], state["petDailyGoal"]) == (1, "13", goal)
+                assert state["petOutfit"] == 1 << 1
                 assert state["petBestStreak"] == 2
             # The original engine record remains readable after an upgrade.
             backup.write_bytes(backup.read_bytes()[:38])

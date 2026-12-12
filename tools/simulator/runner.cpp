@@ -89,7 +89,8 @@ void emitFrame() {
             << ",\"textSize\":" << static_cast<unsigned>(textSize)
             << ",\"progressPage\":" << reader.progressPage()
             << ",\"petPages\":" << pet.state().valid_pages
-            << ",\"petAccessory\":" << equippedAccessory
+            << ",\"petAccessory\":" << firstWornAccessory()
+            << ",\"petOutfit\":" << equippedAccessories
             << ",\"petStreak\":" << activeStreak(today)
             << ",\"petBestStreak\":" << bestPetStreak
             << ",\"petDayPages\":" << pet.state().day_pages

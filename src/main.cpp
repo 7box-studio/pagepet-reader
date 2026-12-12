@@ -69,7 +69,7 @@ constexpr size_t PET_GOAL_JOURNAL_BYTES = PET_BASE_BYTES + 6 * sizeof(uint32_t);
 constexpr size_t PET_BYTES = PET_BASE_BYTES + 7 * sizeof(uint32_t);
 uint64_t petHistory = 0;
 unsigned bestPetStreak = 0;
-uint32_t equippedAccessory = 0;
+uint32_t equippedAccessories = 0;
 bool petJournalDirty = false;
 constexpr uint16_t MAX_DAILY_GOAL = 50;
 struct DailyGoal {
@@ -87,19 +87,55 @@ bool calendarGoalSelected = false;
 int calendarPastMonth = -1;
 int calendarCurrentMonth = -1;
 bool calendarHasPrevious = false;
+enum AccessoryId : uint8_t {
+  NoAccessory, Lantern, PocketBook, RoundGlasses, ReadingCap, StarMedal, SquareGlasses, TopHat, RibbonMedal
+};
+enum class AccessorySlot : uint8_t { None, Paw, Eyes, Head, Chest };
 struct Accessory {
   strings::Text name;
   unsigned pages;
+  AccessorySlot slot;
 };
 constexpr Accessory accessories[] = {
-    {strings::Text::PetAccessoryNone, 0}, {strings::Text::PetAccessoryLantern, 5},
-    {strings::Text::PetAccessoryBook, 20}, {strings::Text::PetAccessoryGlasses, 50},
+    {strings::Text::PetAccessoryNone, 0, AccessorySlot::None},
+    {strings::Text::PetAccessoryLantern, 5, AccessorySlot::Paw},
+    {strings::Text::PetAccessoryBook, 20, AccessorySlot::Paw},
+    {strings::Text::PetAccessoryGlasses, 50, AccessorySlot::Eyes},
+    {strings::Text::PetAccessoryCap, 10, AccessorySlot::Head},
+    {strings::Text::PetAccessoryStar, 25, AccessorySlot::Chest},
+    {strings::Text::PetAccessorySquare, 75, AccessorySlot::Eyes},
+    {strings::Text::PetAccessoryTopHat, 100, AccessorySlot::Head},
+    {strings::Text::PetAccessoryRibbon, 150, AccessorySlot::Chest},
 };
 constexpr size_t accessoryCount = sizeof(accessories) / sizeof(accessories[0]);
+constexpr uint32_t ACCESSORY_MASK_FLAG = UINT32_C(1) << 31;
+constexpr uint32_t ACCESSORY_BITS = ((UINT32_C(1) << accessoryCount) - 1) & ~UINT32_C(1);
 size_t petSelection = 0;
 size_t accessorySelection = 0;
 petCalendar::Date pendingDate{};
 size_t dateField = 0;
+
+uint32_t accessoryBit(size_t id) { return id == NoAccessory ? 0 : UINT32_C(1) << id; }
+
+size_t firstWornAccessory() {
+  for (size_t i = 1; i < accessoryCount; ++i) {
+    if (equippedAccessories & accessoryBit(i)) return i;
+  }
+  return NoAccessory;
+}
+
+bool accessoryAvailable(size_t id) { return pet.state().valid_pages >= accessories[id].pages; }
+
+uint32_t outfitWith(size_t id, bool removeWorn = false) {
+  if (id == NoAccessory) return 0;
+  const uint32_t bit = accessoryBit(id);
+  if (removeWorn && (equippedAccessories & bit)) return equippedAccessories & ~bit;
+  uint32_t outfit = equippedAccessories;
+  for (size_t i = 1; i < accessoryCount; ++i) {
+    if (accessories[i].slot == accessories[id].slot) outfit &= ~accessoryBit(i);
+  }
+  return outfit | bit;
+}
 
 enum class Screen : uint8_t {
   Home, Library, Reading, ReadingSettings, ReadingMenu, Contents, Note, Companion, Calendar,
@@ -189,6 +225,15 @@ void drawChrome(Screen view) {
              uiText(view == Screen::PetClock ? (dateField == 4 ? strings::Text::HintApply : strings::Text::HintNext) :
                     view == Screen::Accessories ? strings::Text::HintApply : strings::Text::HintOpen),
              uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true, true};
+    if (view == Screen::Accessories) {
+      if (!accessoryAvailable(accessorySelection) || (accessorySelection == NoAccessory && !equippedAccessories)) {
+        hints.confirm = "";
+      } else {
+        hints.confirm = uiText(accessorySelection == NoAccessory ? strings::Text::PetAccessoryClear :
+                               equippedAccessories & accessoryBit(accessorySelection)
+                                   ? strings::Text::PetAccessoryRemove : strings::Text::PetAccessoryWear);
+      }
+    }
   } else if (view == Screen::Calendar) {
     const char* select = calendarCurrentMonth >= 0 ? uiText(strings::Text::HintChoose) : "";
     hints = {uiText(strings::Text::Companion), uiText(strings::Text::HintOpen), select, select,
@@ -448,7 +493,9 @@ bool readPet(const char* path) {
     const unsigned days = pet.state().streak_days > 64 ? 64 : pet.state().streak_days;
     petHistory = UINT64_MAX >> (64 - days);
   }
-  equippedAccessory = journal[2] < accessoryCount ? journal[2] : 0;
+  // Old journals store one item ID here. The high bit marks a multi-item outfit.
+  equippedAccessories = journal[2] & ACCESSORY_MASK_FLAG ? journal[2] & ACCESSORY_BITS
+                       : journal[2] < accessoryCount ? accessoryBit(journal[2]) : 0;
   dailyGoal = storedGoal;
   const unsigned recordedBest = size == PET_BYTES ? journal[5] : petCalendar::longestStreak(petHistory);
   bestPetStreak = recordedBest > pet.state().streak_days ? recordedBest : pet.state().streak_days;
@@ -465,8 +512,11 @@ bool savePet() {
   if (!cardReady) return false;
   uint8_t bytes[PET_BYTES];
   if (!pet.encode(bytes, PET_BASE_BYTES)) return false;
+  const size_t firstAccessory = firstWornAccessory();
+  const uint32_t outfit = equippedAccessories == accessoryBit(firstAccessory)
+                              ? firstAccessory : ACCESSORY_MASK_FLAG | equippedAccessories;
   const uint32_t journal[] = {static_cast<uint32_t>(petHistory), static_cast<uint32_t>(petHistory >> 32),
-                              equippedAccessory, (static_cast<uint32_t>(dailyGoal.after) << 16) | dailyGoal.before,
+                              outfit, (static_cast<uint32_t>(dailyGoal.after) << 16) | dailyGoal.before,
                               dailyGoal.startsOn, bestPetStreak};
   memcpy(bytes + PET_BASE_BYTES, journal, sizeof(journal));
   const uint32_t crc = checksum(bytes, PET_BYTES - sizeof(uint32_t));
@@ -772,26 +822,82 @@ void retryError() {
   }
 }
 
-void drawAccessory(ui::DisplayTarget& target, uint32_t accessory, int16_t x, int16_t y) {
+void drawDragon(ui::DisplayTarget& target, int16_t y, uint32_t outfit) {
+  const int16_t x = (target.logicalWidth() - dragon_art::kWidth) / 2;
+  // The bitmap and every piece of clothing share the dragon's coordinates.
+  target.bitmap({x, y, dragon_art::kWidth, dragon_art::kHeight},
+                {dragon_art::kBitmap, dragon_art::kWidth, dragon_art::kHeight,
+                 ui::BitmapFormat::Mask1, true}, ui::BitmapMode::Center);
   const auto ink = ui::Paint::solid(ui::Color::Black);
-  if (accessory == 1) {
-    target.stroke({static_cast<int16_t>(x + 14), y, 14, 10}, ink, 2);
-    target.fill({static_cast<int16_t>(x + 6), static_cast<int16_t>(y + 13), 30, 5}, ink);
-    target.stroke({static_cast<int16_t>(x + 10), static_cast<int16_t>(y + 17), 22, 23}, ink, 2);
-    target.fill({static_cast<int16_t>(x + 19), static_cast<int16_t>(y + 26), 4, 7}, ink);
-    target.fill({static_cast<int16_t>(x + 6), static_cast<int16_t>(y + 40), 30, 4}, ink);
-  } else if (accessory == 2) {
-    target.stroke({x, static_cast<int16_t>(y + 14), 42, 29}, ink, 2);
-    target.line({static_cast<int16_t>(x + 21), static_cast<int16_t>(y + 14)},
-                 {static_cast<int16_t>(x + 21), static_cast<int16_t>(y + 42)}, 2, ink);
-    target.fill({static_cast<int16_t>(x + 5), static_cast<int16_t>(y + 22), 11, 2}, ink);
-    target.fill({static_cast<int16_t>(x + 26), static_cast<int16_t>(y + 22), 11, 2}, ink);
-  } else if (accessory == 3) {
-    const int16_t lenses[] = {x, static_cast<int16_t>(x + 24)};
-    for (int16_t lens : lenses) {
-      target.stroke({lens, static_cast<int16_t>(y + 18), 18, 18}, ink, 2, 8);
+  const auto paper = ui::Paint::solid(ui::Color::White);
+  const auto rect = [x, y](int16_t dx, int16_t dy, int16_t width, int16_t height) {
+    return ui::Rect{static_cast<int16_t>(x + dx), static_cast<int16_t>(y + dy), width, height};
+  };
+  const auto point = [x, y](int16_t dx, int16_t dy) {
+    return ui::Point{static_cast<int16_t>(x + dx), static_cast<int16_t>(y + dy)};
+  };
+  const auto patch = [&](ui::Rect shape, uint8_t radius = 0) {
+    target.fill(shape, paper, radius);
+    target.stroke(shape, ink, 3, radius);
+  };
+
+  if (outfit & accessoryBit(ReadingCap)) {
+    patch(rect(85, 30, 79, 31), 15);
+    target.line(point(93, 48), point(155, 48), 2, ink);
+    target.fill(rect(87, 55, 95, 8), ink, 4);
+  } else if (outfit & accessoryBit(TopHat)) {
+    patch(rect(96, 14, 62, 48), 7);
+    target.fill(rect(97, 47, 60, 9), ink);
+    patch(rect(81, 55, 93, 10), 5);
+  }
+
+  const uint32_t eyewear = outfit & (accessoryBit(RoundGlasses) | accessoryBit(SquareGlasses));
+  if (eyewear) {
+    target.line(point(76, 97), point(88, 102), 3, ink);
+    target.line(point(161, 102), point(174, 97), 3, ink);
+    target.line(point(113, 101), point(134, 101), 3, ink);
+    const uint8_t radius = eyewear & accessoryBit(RoundGlasses) ? 14 : 3;
+    for (int16_t lens : {int16_t{80}, int16_t{130}}) {
+      const auto frame = rect(lens, 88, 34, 30);
+      target.stroke(frame, paper, 5, radius);
+      target.stroke(frame, ink, 3, radius);
     }
-    target.fill({static_cast<int16_t>(x + 18), static_cast<int16_t>(y + 25), 6, 2}, ink);
+  }
+
+  const uint32_t medal = outfit & (accessoryBit(StarMedal) | accessoryBit(RibbonMedal));
+  if (medal) {
+    target.line(point(106, 138), point(124, 164), 7, paper);
+    target.line(point(145, 136), point(124, 164), 7, paper);
+    target.line(point(106, 138), point(124, 164), 3, ink);
+    target.line(point(145, 136), point(124, 164), 3, ink);
+    patch(rect(109, 154, 30, 30), 15);
+    if (medal & accessoryBit(StarMedal)) {
+      const ui::Point star[] = {point(124, 159), point(127, 165), point(134, 166), point(129, 171),
+                                point(130, 178), point(124, 175), point(118, 178), point(119, 171),
+                                point(114, 166), point(121, 165), point(124, 159)};
+      for (size_t i = 1; i < sizeof(star) / sizeof(star[0]); ++i) target.line(star[i - 1], star[i], 2, ink);
+    } else {
+      target.stroke(rect(118, 161, 12, 12), ink, 2, 5);
+      target.line(point(118, 180), point(115, 191), 3, ink);
+      target.line(point(129, 180), point(132, 191), 3, ink);
+    }
+  }
+
+  if (outfit & accessoryBit(Lantern)) {
+    // The handle meets the raised paw. Leave the arm and face visible.
+    target.stroke(rect(192, 131, 17, 21), paper, 5, 7);
+    target.stroke(rect(192, 131, 17, 21), ink, 3, 7);
+    patch(rect(185, 148, 30, 36), 3);
+    target.fill(rect(181, 146, 38, 6), ink, 2);
+    target.fill(rect(181, 180, 38, 6), ink, 2);
+    target.fill(rect(197, 160, 7, 13), ink, 3);
+  } else if (outfit & accessoryBit(PocketBook)) {
+    patch(rect(166, 128, 49, 33), 4);
+    target.line(point(190, 130), point(190, 158), 2, ink);
+    target.line(point(171, 139), point(184, 139), 2, ink);
+    target.line(point(196, 139), point(209, 139), 2, ink);
+    target.line(point(171, 147), point(184, 147), 2, ink);
+    target.line(point(196, 147), point(209, 147), 2, ink);
   }
 }
 
@@ -800,14 +906,7 @@ void drawCompanion() {
   display.clearScreen();
   auto target = canvas();
   label(target, 24, 24, 740, uiText(strings::Text::Companion));
-  // Use the same logical portrait coordinates as the labels. Mask1 matches
-  // the sprite's 1=white polarity and reads it directly from flash, with no
-  // rotated image allocation or second framebuffer.
-  const int16_t spriteX = (target.logicalWidth() - dragon_art::kWidth) / 2;
-  target.bitmap({spriteX, 70, dragon_art::kWidth, dragon_art::kHeight},
-                {dragon_art::kBitmap, dragon_art::kWidth, dragon_art::kHeight,
-                 ui::BitmapFormat::Mask1, true}, ui::BitmapMode::Center);
-  drawAccessory(target, equippedAccessory, 406, 244);
+  drawDragon(target, 70, equippedAccessories);
   const int contentWidth = target.logicalWidth() - 48;
   char progress[64];
   petCalendar::Date date;
@@ -954,20 +1053,22 @@ void drawAccessories(bool saveFailed = false) {
   display.clearScreen();
   auto target = canvas();
   screenTitle(target, uiText(strings::Text::PetAccessories));
-  for (size_t i = 0; i < accessoryCount; ++i) {
-    const int16_t y = 116 + i * 108;
-    if (accessorySelection == i) focusRow(target, y, 92);
-    drawAccessory(target, i, 432, y + 18);
-    label(target, 48, y + 10, 370, uiText(accessories[i].name));
-    if (equippedAccessory == i) {
-      smallLabel(target, 48, y + 48, 370, uiText(strings::Text::PetAccessoryEquipped));
-    } else if (pet.state().valid_pages < accessories[i].pages) {
+  drawDragon(target, 92, outfitWith(accessorySelection));
+  constexpr size_t visible = 3;
+  const size_t first = accessorySelection / visible * visible;
+  for (size_t i = first; i < first + visible && i < accessoryCount; ++i) {
+    const int16_t y = 358 + (i - first) * 103;
+    if (accessorySelection == i) focusRow(target, y, 90);
+    label(target, 48, y + 10, 430, uiText(accessories[i].name));
+    if ((i == NoAccessory && !equippedAccessories) || (equippedAccessories & accessoryBit(i))) {
+      smallLabel(target, 48, y + 48, 430, uiText(strings::Text::PetAccessoryEquipped));
+    } else if (!accessoryAvailable(i)) {
       char requirement[64];
       snprintf(requirement, sizeof(requirement), uiText(strings::Text::PetAccessoryUnlock), accessories[i].pages);
-      smallLabel(target, 48, y + 48, 370, requirement);
+      smallLabel(target, 48, y + 48, 430, requirement);
     }
   }
-  if (saveFailed) smallLabel(target, 40, 602, 448, uiText(strings::Text::PetAccessoryError));
+  if (saveFailed) smallLabel(target, 40, 683, 448, uiText(strings::Text::PetAccessoryError));
   drawChrome(screen);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
@@ -1248,7 +1349,7 @@ void loop() {
         calendarPastMonth = -1;
         drawCalendar();
       } else {
-        accessorySelection = equippedAccessory;
+        accessorySelection = firstWornAccessory();
         drawAccessories();
       }
     }
@@ -1307,17 +1408,19 @@ void loop() {
       accessorySelection = nextReleased() ? (accessorySelection + 1) % accessoryCount
                                           : (accessorySelection + accessoryCount - 1) % accessoryCount;
       drawAccessories();
-    } else if (input.wasReleased(InputManager::BTN_CONFIRM) && accessorySelection != equippedAccessory &&
-               pet.state().valid_pages >= accessories[accessorySelection].pages) {
-      const uint32_t previous = equippedAccessory;
-      const bool wasDirty = petJournalDirty;
-      equippedAccessory = accessorySelection;
-      petJournalDirty = true;
-      if (savePet()) drawCompanion();
-      else {
-        equippedAccessory = previous;
-        petJournalDirty = wasDirty;
-        drawAccessories(true);
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM) && accessoryAvailable(accessorySelection)) {
+      const uint32_t previous = equippedAccessories;
+      const uint32_t outfit = outfitWith(accessorySelection, true);
+      if (outfit != previous) {
+        const bool wasDirty = petJournalDirty;
+        equippedAccessories = outfit;
+        petJournalDirty = true;
+        if (savePet()) drawCompanion();
+        else {
+          equippedAccessories = previous;
+          petJournalDirty = wasDirty;
+          drawAccessories(true);
+        }
       }
     }
   } else if (screen == Screen::Error) {
