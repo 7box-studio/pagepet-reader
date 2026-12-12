@@ -38,7 +38,14 @@ Home gives the last book its own reading card. A solid outline and black spine m
 <p align="center">
   <img src="docs/screenshots/home-en.png" alt="Home with Continue reading selected" width="160">
   <img src="docs/screenshots/library-en.png" alt="Library with a long selected filename shown below the list" width="160">
-  <img src="docs/screenshots/settings-en.png" alt="Reading settings with size choices and text preview" width="160">
+  <img src="docs/screenshots/device-settings-en.png" alt="Settings showing the language, text size, and local clock" width="160">
+  <img src="docs/screenshots/settings-en.png" alt="Text size choices with a reading preview" width="160">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/pagepet-en.png" alt="PagePet dragon with a lantern and 3 of 5 pages read today" width="160">
+  <img src="docs/screenshots/pagepet-calendar-en.png" alt="Reading calendar with two completed days and a two-day streak" width="160">
+  <img src="docs/screenshots/pagepet-accessories-en.png" alt="Accessories with the lantern equipped and the book and glasses locked" width="160">
 </p>
 
 Screenshots show the actual 528×792 framebuffer from the desktop simulator with sample books; physical e-ink appearance still needs device validation.

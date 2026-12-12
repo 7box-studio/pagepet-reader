@@ -38,7 +38,14 @@ PagePet Reader — прошивка для **Xteink X3**. Её главная з
 <p align="center">
   <img src="docs/screenshots/home-ru.png" alt="Главный экран с выбранной карточкой продолжения книги" width="160">
   <img src="docs/screenshots/library-ru.png" alt="Библиотека с длинным именем выбранной книги под списком" width="160">
+  <img src="docs/screenshots/device-settings-ru.png" alt="Настройки языка, размера текста и местного времени" width="160">
   <img src="docs/screenshots/settings-ru.png" alt="Настройки размера текста с образцом" width="160">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/pagepet-ru.png" alt="Дракончик с фонариком, за сегодня зачтены 3 страницы из 5" width="160">
+  <img src="docs/screenshots/pagepet-calendar-ru.png" alt="Календарь с двумя выполненными целями и серией в два дня" width="160">
+  <img src="docs/screenshots/pagepet-accessories-ru.png" alt="Выбран фонарик, карманная книга и очки пока закрыты" width="160">
 </p>
 
 Снимки получены из настоящего буфера 528×792 в настольном симуляторе с пробными книгами. Отображение на физическом e-ink ещё нужно проверить на устройстве.
