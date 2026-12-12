@@ -82,36 +82,53 @@ inline constexpr char topHatTiles[][35] = {
 };
 inline constexpr auto topHat = accessorySprite(93, 22, topHatTiles);
 
-inline constexpr char roundGlassesTiles[][38] = {
-    "     ######              ######",
-    "   ##o    o##          ##o    o##",
-    "  #o         #        #o         #",
-    " #o           #      #o           #",
-    "##            o# ## #o            o##",
-    " #             ##  ##              #",
-    " #              #  #               #",
-    " #o            o#  #o              #",
-    "  #            #    #             #",
-    "   #o        o#      #o         o#",
-    "    ##o    o##        ##o     o##",
-    "      ######            #######",
+inline constexpr char roundGlassesTiles[][45] = {
+    "       #######                #######",
+    "     ###########            ###########",
+    "    #o         o#          #o         o#",
+    "   #o           o#        #o           o#",
+    "  #o             o#      #o             o#",
+    "  #o             o#      #o             o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o# ## #o               o#",
+    "##o               o##  ##o               o##",
+    "##o               o#    #o               o##",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    "  #o             o#      #o             o#",
+    "  #o             o#      #o             o#",
+    "   #o           o#        #o           o#",
+    "    #o         o#          #o         o#",
+    "     ###########            ###########",
+    "       #######                #######",
 };
-inline constexpr auto roundGlasses = accessorySprite(92, 88, roundGlassesTiles);
+inline constexpr auto roundGlasses = accessorySprite(84, 80, roundGlassesTiles);
 
-inline constexpr char squareGlassesTiles[][38] = {
-    "    #########           #########",
-    "  ##o       o##       ##o       o##",
-    " #o            #     #o            #",
-    "##             #     #             ##",
-    " #             ## # ##              #",
-    " #             # # # #              #",
-    " #o            #     #              #",
-    " #o           o#     #o             #",
-    "  #           #       #             #",
-    "   #o       o#         #o          #",
-    "    #########           ###########",
+inline constexpr char squareGlassesTiles[][45] = {
+    "     ###########            ###########",
+    "   ###############        ###############",
+    "  #o             o#      #o             o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o# ## #o               o#",
+    "##o               o##  ##o               o##",
+    "##o               o#    #o               o##",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    " #o               o#    #o               o#",
+    "  #o             o#      #o             o#",
+    "   ###############        ###############",
+    "     ###########            ###########",
 };
-inline constexpr auto squareGlasses = accessorySprite(92, 88, squareGlassesTiles);
+inline constexpr auto squareGlasses = accessorySprite(84, 80, squareGlassesTiles);
 
 inline constexpr char starMedalTiles[][18] = {
     "    o        o",
