@@ -137,6 +137,15 @@ def main():
             assert state["screen"] == "library" and state["libraryPath"] == "/" + long_name
             key("back")
             assert state["libraryPath"] == "/" and selected()["name"] == long_name
+
+            # A valid card filename can be longer than a saved book path.
+            # Keep the row visible and truncate at a UTF-8 character boundary.
+            prefix = "я" * 63
+            (card / (prefix + "€-long.txt")).write_text(text, encoding="utf-8")
+            key("back")
+            key("ok")
+            enter(prefix)
+            assert state["screen"] == "error" and "long" in state["error"]
         finally:
             backend.close()
     with tempfile.TemporaryDirectory(prefix="pagepet-folder-epub-") as folder:

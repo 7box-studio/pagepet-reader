@@ -100,7 +100,6 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
     close();
     return false;
   }
-  progressPage_ = page_;
   return true;
 }
 
@@ -284,7 +283,7 @@ TextReader::Move TextReader::previous(freeink::FreeInkDisplay& display) {
   else result = moveChapter(display, false);
   if (result == Move::Moved) {
     character_ = cacheReader_.charStart(page_);
-    if (!inNote_) --progressPage_;
+    if (!inNote_) progressPage_ += 2;
   }
   if (result == Move::End && buildShown_ && !render(display)) return Move::Error;
   return result;
@@ -412,6 +411,7 @@ TextReader::JumpResult TextReader::jumpToContents(freeink::FreeInkDisplay& displ
   }
   page_ = item.hasFragment ? cacheReader_.pageForChar(offset) : 0;
   character_ = cacheReader_.charStart(page_);
+  progressPage_ += 2;
   return JumpResult::Opened;
 }
 

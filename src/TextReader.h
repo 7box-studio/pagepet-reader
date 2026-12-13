@@ -85,6 +85,8 @@ class TextReader {
   uint32_t page_ = 0;
   uint32_t spine_ = 0;
   uint32_t character_ = 0;
+  // PagePet credits consecutive IDs. Skip an ID when moving backward or
+  // jumping to distinguish the new timing anchor from a forward turn.
   uint32_t progressPage_ = 0;
   struct NoteLink {
     const freeink::book::PageLink* link;

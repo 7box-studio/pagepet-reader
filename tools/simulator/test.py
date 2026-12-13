@@ -92,7 +92,8 @@ def test_contents(binary):
             archive.writestr("OPS/main.xhtml", '<html><body>'
                              + ''.join(f'<p id="s{i}">Section {i}.</p>' for i in range(7)) + '</body></html>')
             archive.writestr("OPS/next.xhtml", '<html><body>' + '<p>Before the target section.</p>' * 90
-                             + '<p id="target">Target section.</p></body></html>')
+                             + '<p id="target">Target section.</p>'
+                             + '<p>Reading continues after the target section.</p>' * 90 + '</body></html>')
 
         backend = Backend(binary, card)
         try:
@@ -115,9 +116,16 @@ def test_contents(binary):
             key("ok")
             for _ in range(9):
                 key("down")
+            key("advance")  # time on the source page precedes the jump
             target = key("ok")
             assert target["screen"] == "reading" and target["chapter"] == 1 and target["page"] > 0, target
             assert target["petPages"] == source["petPages"]
+            turned = key("down")
+            assert turned["page"] == target["page"] + 1 and turned["petPages"] == source["petPages"]
+            key("advance")
+            assert key("down")["petPages"] == source["petPages"] + 1
+            key("up")
+            assert key("up")["page"] == target["page"]
             key("restart")
             resumed = key("back")
             assert resumed["screen"] == "reading"
@@ -343,6 +351,9 @@ def main():
             assert state["page"] == 1
             state, _ = key("right")
             assert state["page"] == 2
+            key("advance")
+            assert key("left")[0]["petPages"] == 1
+            assert key("right")[0]["petPages"] == 1
             state, low = key("battery 5 0")
             assert state["battery"] == 5 and not state["charging"]
             assert state["sourceReads"] == reads
@@ -362,6 +373,7 @@ def main():
             persisted = state_file.read_bytes()
             last_page, _ = key("down")
             assert last_page["screen"] == "reading" and last_page["page"] == 3
+            assert last_page["petPages"] == 1
             assert state_file.read_bytes() == persisted  # latest turn is still in memory
             key("card-off")
             state, _ = key("down")

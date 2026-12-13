@@ -21,6 +21,9 @@ LibraryBrowser::Status LibraryBrowser::scan(SDCardManager& card, uint32_t first,
   FsFile directory = card.open(path_, O_RDONLY);
   if (!directory || !directory.isDirectory()) return Status::IoError;
   uint32_t lastYield = millis();
+  // FAT and exFAT allow 255 UTF-16 code units in a name. SdFat returns the
+  // UTF-8 name only when the whole name fits, including its terminator.
+  char name[255 * 3 + 1];
   // Two sequential passes put folders first without sorting/retaining every
   // filename. Within each group use the card's directory order.
   for (unsigned pass = 0; pass < 2; ++pass) {
@@ -29,7 +32,6 @@ LibraryBrowser::Status LibraryBrowser::scan(SDCardManager& card, uint32_t first,
       if (millis() - lastYield >= 20) { delay(1); lastYield = millis(); }
       const bool folder = file.isDirectory();
       if (folder != (pass == 0)) continue;
-      char name[PATH_BYTES + 1]{};
       if (!file.getName(name, sizeof(name)) || !name[0] || name[0] == '.') continue;
       if (!folder && !isBookPath(name)) continue;
       if (focus && strcmp(name, focus) == 0 && found) *found = count_;

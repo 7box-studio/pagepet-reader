@@ -1196,7 +1196,9 @@ void loop() {
       }
     } else if (previousReleased()) {
       const auto move = reader.previous(display);
-      if (move == TextReader::Move::Error || (move == TextReader::Move::Moved && !reader.render(display))) {
+      if (move == TextReader::Move::Moved && reader.render(display)) {
+        petRenderedPage();
+      } else if (move != TextReader::Move::End) {
         saveState(true);
         showError(uiText(strings::Text::PageError), reader.path());
       }
@@ -1260,7 +1262,10 @@ void loop() {
       const auto result = reader.jumpToContents(display, contentsSelection);
       if (result == TextReader::JumpResult::Opened) {
         screen = Screen::Reading;
-        if (renderReadingPage()) saveState(true);
+        if (renderReadingPage()) {
+          petRenderedPage();
+          saveState(true);
+        }
       } else if (result == TextReader::JumpResult::Missing) {
         drawContents(true);
       } else {
