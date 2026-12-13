@@ -36,7 +36,7 @@ Confirm opens the current page’s note list, and Back returns from a note to th
 
 ## 5. Develop PagePet
 
-PagePet has a monthly reading calendar, an adjustable daily goal of 1 to 50 pages and a wardrobe with a reading lantern, pocket book and round glasses. The goal is optional, defaults to five pages and is visible from PagePet. Reading and position saving continue if companion state fails.
+PagePet has a monthly reading calendar, an adjustable daily goal of 1 to 50 pages and a wardrobe with hats, glasses, medals and items the dragon can hold. The dragon can wear one accessory of each kind at the same time. The goal is optional, defaults to five pages and is visible from PagePet. Reading and position saving continue if companion state fails.
 
 1. Validate the clock, day rollover, interrupted saves and accessory legibility on both X3 panel variants.
 2. Verify browsing past months with the side buttons and check the saved completion marks and best streak after a break.
