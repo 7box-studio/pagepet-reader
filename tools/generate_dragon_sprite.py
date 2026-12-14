@@ -1,49 +1,39 @@
-"""Build the X3's 1-bit dragon sprite from the Pixelorama SVG.
+"""Build the X3's 1-bit dragon sprite from the monochrome SVG.
 
-Requires ImageMagick's `magick` command. This is a host-side tool only; the
+Requires librsvg's `rsvg-convert` command and Pillow. The
 firmware includes the generated header and never parses SVG or allocates an
 image buffer at runtime.
 """
 
 from __future__ import annotations
 
-import re
+from io import BytesIO
 import subprocess
 from pathlib import Path
+
+from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "assets" / "pagepet-dragon.svg"
 OUTPUT = ROOT / "include" / "DragonSprite.h"
+MASCOT = ROOT / "assets" / "pagepet-reader-mascot.png"
 WIDTH = HEIGHT = 256
 
 
 def main() -> None:
     result = subprocess.run(
-        [
-            "magick",
-            "-background", "white",
-            str(SOURCE),
-            "-alpha", "remove",
-            "-alpha", "off",
-            "-colorspace", "gray",
-            "-ordered-dither", "o8x8,2",
-            "-type", "bilevel",
-            "pbm:-",
-        ],
+        ["rsvg-convert", "--background-color", "white", str(SOURCE)],
         check=True,
         capture_output=True,
     )
-    match = re.match(rb"P4\s+(\d+)\s+(\d+)\s", result.stdout)
-    if match is None:
-        raise ValueError("ImageMagick did not produce binary PBM (P4)")
-    width, height = map(int, match.groups())
-    if (width, height) != (WIDTH, HEIGHT):
-        raise ValueError(f"Expected {WIDTH}x{HEIGHT}, got {width}x{height}")
-    # PBM uses 1=black; FreeInkDisplay::drawImage uses 0=black, MSB first.
-    bitmap = bytes(~value & 0xFF for value in result.stdout[match.end():])
-    if len(bitmap) != WIDTH * HEIGHT // 8:
-        raise ValueError(f"Expected {WIDTH * HEIGHT // 8} sprite bytes, got {len(bitmap)}")
+    with Image.open(BytesIO(result.stdout)) as raster:
+        if raster.size != (WIDTH, HEIGHT):
+            raise ValueError(f"Expected {WIDTH}x{HEIGHT}, got {raster.size}")
+        # Threshold edge coverage. The source uses only black and white.
+        sprite = raster.convert("L").convert("1", dither=Image.Dither.NONE)
+    bitmap = sprite.tobytes()
+    sprite.save(MASCOT)
     rows = [
         "  " + ", ".join(f"0x{value:02x}" for value in bitmap[index:index + 16]) + ","
         for index in range(0, len(bitmap), 16)

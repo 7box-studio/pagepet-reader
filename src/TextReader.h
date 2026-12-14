@@ -12,17 +12,21 @@
 #include <render/PageRenderer.h>
 
 #include <memory>
+#include <optional>
 
 class TextReader {
  public:
   enum class TextSize : uint8_t { Small = 0, Standard = 1 };
+  enum class Typeface : uint8_t { Sans, Serif, Condensed, Count };
   enum class Move : uint8_t { Moved, End, Error };
   enum class JumpResult : uint8_t { Opened, Missing, Error };
   size_t noteCount() const { return noteCount_; }
   void noteLabel(size_t index, char* label, size_t capacity) const;
   JumpResult openNote(freeink::FreeInkDisplay& display, size_t index);
   bool returnFromNote(freeink::FreeInkDisplay& display);
-  size_t contentsCount() const { return epub_ ? catalog_.tocCount() : 0; }
+  bool hasNamedContents() const { return epub_ && catalog_.tocCount() > 0; }
+  size_t contentsCount() const;
+  int currentContentsEntry() const;
   bool contentsEntry(size_t index, char* title, size_t capacity, uint8_t& depth) const;
   JumpResult jumpToContents(freeink::FreeInkDisplay& display, size_t index);
   void setBuildCallback(void (*callback)()) { buildCallback_ = callback; }
@@ -30,7 +34,8 @@ class TextReader {
 
   bool open(SDCardManager& card, freeink::FreeInkDisplay& display, const char* path,
             uint32_t savedChar, uint16_t width, uint16_t height, TextSize textSize,
-            uint32_t savedSpine = 0);
+            uint32_t savedSpine = 0, Typeface typeface = Typeface::Sans);
+  static const freeink::ui::BitmapFont& fontFor(TextSize size, Typeface typeface);
   void close();
   bool render(freeink::FreeInkDisplay& display);
   Move next(freeink::FreeInkDisplay& display);
@@ -38,6 +43,7 @@ class TextReader {
   uint32_t page() const { return page_; }
   uint32_t pageCount() const { return cacheReader_.pageCount(); }
   uint32_t characterOffset() const { return character_; }
+  bool isEpub() const { return epub_; }
   uint32_t spine() const { return spine_; }
   uint32_t spineCount() const { return epub_ ? catalog_.spineCount() : 1; }
   uint32_t progressPage() const { return progressPage_; }
@@ -74,8 +80,7 @@ class TextReader {
   std::unique_ptr<uint8_t[]> pageMemory_;
   freeink::book::Arena indexArena_;
   freeink::book::Arena pageArena_;
-  freeink::ui::BitmapBookFont standardFont_{freeink::ui::kReaderFont};
-  freeink::ui::BitmapBookFont smallFont_{freeink::ui::kReaderSmallFont};
+  std::optional<freeink::ui::BitmapBookFont> activeFont_;
   TextSize textSize_ = TextSize::Standard;
   freeink::book::FontChain fonts_;
   freeink::book::LayoutParams layout_;

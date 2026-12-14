@@ -100,6 +100,13 @@ enum class Text : uint8_t {
   PetAccessoryWear,
   PetAccessoryRemove,
   PetAccessoryClear,
+  Typeface,
+  TypefaceSans,
+  TypefaceSerif,
+  TypefaceCondensed,
+  Sections,
+  SectionNumber,
+  EpubLocation,
   Count,
 };
 
@@ -133,6 +140,8 @@ inline const char* tr(Text key, Language language) {
       "Could not save. Press Apply to retry.", "Set the clock in Calendar", "Daily goal met",
       "Reading cap", "Star medal", "Square glasses", "Top hat", "Ribbon medal",
       "Wear", "Remove", "Clear all",
+      "Typeface", "Sans serif", "Serif", "Condensed",
+      "Sections", "Section %u", "Section %lu/%lu   Page %lu/%lu",
   };
   static constexpr const char* RU[] = {
       "PagePet Reader", "Книги", "Вставьте карту microSD", "Добавьте .txt или .epub на карту",
@@ -163,6 +172,8 @@ inline const char* tr(Text key, Language language) {
       "Ошибка записи. Повторите сохранение.", "Настройте часы в календаре", "Цель дня выполнена",
       "Кепка", "Медаль со звездой", "Квадратные очки", "Цилиндр", "Медаль с лентой",
       "Надеть", "Снять", "Снять всё",
+      "Шрифт", "Без засечек", "С засечками", "Узкий",
+      "Разделы", "Раздел %u", "Раздел %lu/%lu   Стр. %lu/%lu",
   };
   static_assert(sizeof(EN) / sizeof(EN[0]) == static_cast<unsigned>(Text::Count));
   static_assert(sizeof(RU) / sizeof(RU[0]) == static_cast<unsigned>(Text::Count));

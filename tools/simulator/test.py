@@ -3,6 +3,7 @@
 from pathlib import Path
 import re
 import os
+import struct
 import tempfile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
@@ -88,8 +89,9 @@ def test_contents(binary):
                              '<li><a href="main.xhtml">Start</a><ol>'
                              + ''.join(f'<li><a href="main.xhtml#s{i}">Section {i}</a></li>' for i in range(7))
                              + '</ol></li><li><a href="next.xhtml#missing">Missing</a></li>'
-                             '<li><a href="next.xhtml#target">Target</a></li></ol></nav></body></html>')
-            archive.writestr("OPS/main.xhtml", '<html><body>'
+                             '<li><a href="next.xhtml#target">A chapter with a long title that wraps to the next line</a></li>'
+                             '</ol></nav></body></html>')
+            archive.writestr("OPS/main.xhtml", '<html><body><p>Introduction.</p>'
                              + ''.join(f'<p id="s{i}">Section {i}.</p>' for i in range(7)) + '</body></html>')
             archive.writestr("OPS/next.xhtml", '<html><body>' + '<p>Before the target section.</p>' * 90
                              + '<p id="target">Target section.</p>'
@@ -125,11 +127,42 @@ def test_contents(binary):
             key("advance")
             assert key("down")["petPages"] == source["petPages"] + 1
             key("up")
-            assert key("up")["page"] == target["page"]
+            returned = key("up")
+            assert returned["page"] == target["page"]
             key("restart")
             resumed = key("back")
             assert resumed["screen"] == "reading"
-            assert (resumed["chapter"], resumed["character"]) == (target["chapter"], target["character"])
+            assert (resumed["chapter"], resumed["character"]) == (returned["chapter"], returned["character"])
+            # Reflow twice, with a distinct cache for each typeface, then resume
+            # at the same chapter and exact character after restarting.
+            builds = resumed["builds"]
+            for option, expected_typeface in ((2, 1), (3, 2)):
+                assert key("ok")["screen"] == "reading-menu"
+                key("down")
+                assert key("ok")["screen"] == "settings"
+                for _ in range(option):
+                    key("down")
+                changed = key("ok")
+                assert changed["screen"] == "reading" and changed["typeface"] == expected_typeface
+                assert (changed["chapter"], changed["character"]) == (returned["chapter"], returned["character"])
+                assert changed["builds"] == builds + 1
+                builds = changed["builds"]
+            key("restart")
+            assert key("back")["typeface"] == 2
+            # Anchor at the target, then reopen Contents and press Open without
+            # moving. It must focus that same subchapter across TOC screens.
+            key("ok")
+            key("ok")
+            key("down")
+            key("down")
+            target = key("ok")
+            assert target["screen"] == "reading" and target["chapter"] == 1
+            key("ok")
+            backend.send("ok")
+            state, contents = backend.ready()
+            assert state["screen"] == "contents"
+            save_png(contents, Path("/tmp/pagepet-epub-contents.png"))
+            assert key("ok")["character"] == target["character"]
             key("back")
             key("down")
             assert key("ok")["book"] == "/other.txt"
@@ -286,10 +319,19 @@ def main():
     with tempfile.TemporaryDirectory(prefix="pagepet-simulator-") as folder:
         card = Path(folder)
         ensure_demo(card)
+        # Version 2 settings contained size and language only.
+        settings = card / ".pagepet/settings.dat"
+        settings.parent.mkdir(exist_ok=True)
+        legacy = struct.pack("<4I", 0x50504c31, 2, 0, 0)
+        checksum = 2166136261
+        for byte in legacy:
+            checksum = ((checksum ^ byte) * 16777619) & 0xffffffff
+        settings.write_bytes(legacy + struct.pack("<I", checksum))
         backend = Backend(binary, card)
         try:
             state, _ = backend.ready()
             assert state["screen"] == "home" and state["selection"] == 1
+            assert state["textSize"] == 0 and state["typeface"] == 0
             assert state["libraryCount"] == 0  # Home does not scan the card tree
             assert state["batteryKnown"] and state["battery"] == 82 and state["batteryReads"] == 1
 
@@ -313,7 +355,6 @@ def main():
             assert state["language"] == 1 and state["screen"] == "device-settings"
             key("down")
             assert key("ok")[0]["screen"] == "settings"
-            key("down")
             assert key("ok")[0]["textSize"] == 0
             key("ok")
             key("down")
@@ -391,8 +432,12 @@ def main():
             before = state["character"]
             builds = state["builds"]
             key("ok")
+            key("down")
+            key("ok")
             state, _ = key("ok")
             assert state["screen"] == "reading" and state["character"] == before and state["builds"] == builds
+            key("ok")
+            key("down")
             state, _ = key("ok")
             assert state["screen"] == "settings"
             key("left")
@@ -461,6 +506,22 @@ def main():
             assert (card / ".pagepet/state.dat").is_file()
             assert (card / ".pagepet/settings.dat").is_file()
             assert (card / ".pagepet/pet.dat").is_file()
+            key("back")
+            key("up")
+            assert key("ok")[0]["book"] == "/01-demo.epub"
+            assert key("ok")[0]["screen"] == "reading-menu"
+            state, sections = key("ok")
+            assert state["screen"] == "contents"
+            save_png(sections, Path("/tmp/pagepet-epub-sections.png"))
+            key("down")
+            state, reading = key("ok")
+            assert (state["screen"], state["chapter"], state["page"]) == ("reading", 1, 0)
+            save_png(reading, Path("/tmp/pagepet-epub-location.png"))
+            key("restart")
+            assert key("back")[0]["chapter"] == 1
+            key("ok")
+            key("ok")
+            assert key("ok")[0]["chapter"] == 1
         finally:
             backend.close()
 

@@ -12,6 +12,7 @@
 #include <companion_engine.h>
 #include <progression.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -34,9 +35,9 @@ constexpr char SETTINGS_PATH[] = "/.pagepet/settings.dat";
 constexpr uint32_t STATE_MAGIC = READING_STATE_MAGIC;
 constexpr uint32_t STATE_VERSION = READING_STATE_VERSION;
 constexpr uint32_t SETTINGS_MAGIC = 0x50504c31;
-constexpr uint32_t SETTINGS_VERSION = 2;
+constexpr uint32_t SETTINGS_VERSION = 3;
 enum HomeItem : uint8_t { ResumeItem, LibraryItem, PetItem, SettingsItem, HomeItemCount };
-enum SettingsItemIndex : uint8_t { LanguageItem, TextSizeItem, ClockItem, SettingsItemCount };
+enum SettingsItemIndex : uint8_t { LanguageItem, ReadingStyleItem, ClockItem, SettingsItemCount };
 
 using SavedState = ReadingState;
 
@@ -45,6 +46,7 @@ struct SavedSettings {
   uint32_t version;
   uint32_t language;
   uint32_t textSize;
+  uint32_t typeface;
   uint32_t checksum;
 };
 
@@ -148,12 +150,15 @@ size_t selection = LibraryItem;
 SavedState saved{};
 strings::Language language = strings::Language::English;
 TextReader::TextSize textSize = TextReader::TextSize::Standard;
-TextReader::TextSize pendingTextSize = TextReader::TextSize::Standard;
+TextReader::Typeface typeface = TextReader::Typeface::Sans;
+constexpr size_t TEXT_SIZE_COUNT = 2;
+constexpr size_t TEXT_CHOICES = TEXT_SIZE_COUNT + static_cast<size_t>(TextReader::Typeface::Count);
+size_t textSelection = 0;
 Screen textSettingsParent = Screen::Reading;
 Screen clockParent = Screen::Calendar;
 size_t settingsSelection = LanguageItem;
 strings::Language pendingLanguage = strings::Language::English;
-bool textSizeUnsaved = false;
+bool readingStyleUnsaved = false;
 uint32_t lastStateWriteMs = 0;
 bool wakePowerReleasePending = true;
 char errorText[64]{};
@@ -161,6 +166,7 @@ char errorPath[sizeof(saved.path)]{};
 bool errorIsLibrary = false;
 size_t readingMenuSelection = 0;
 size_t contentsSelection = 0;
+int contentsCurrent = -1;
 
 const char* uiText(strings::Text key) { return strings::tr(key, language); }
 
@@ -418,15 +424,27 @@ void archivePosition(SavedState position) {
 
 bool readSettings(const char* path) {
   FsFile file = card.open(path, O_RDONLY);
+  if (!file) return false;
   SavedSettings candidate{};
-  if (!file || file.size() != sizeof(candidate) ||
-      file.read(&candidate, sizeof(candidate)) != sizeof(candidate) ||
-      candidate.magic != SETTINGS_MAGIC || candidate.version != SETTINGS_VERSION || candidate.language > 1 ||
-      candidate.textSize > static_cast<uint32_t>(TextReader::TextSize::Standard) ||
-      candidate.checksum != checksum(&candidate, offsetof(SavedSettings, checksum))) return false;
+  if (file.size() == sizeof(candidate)) {
+    if (file.read(&candidate, sizeof(candidate)) != sizeof(candidate) ||
+        candidate.version != SETTINGS_VERSION ||
+        candidate.checksum != checksum(&candidate, offsetof(SavedSettings, checksum))) return false;
+  } else {
+    struct LegacySettings { uint32_t magic, version, language, textSize, checksum; } legacy{};
+    if (file.size() != sizeof(legacy) || file.read(&legacy, sizeof(legacy)) != sizeof(legacy) ||
+        legacy.version != 2 || legacy.checksum != checksum(&legacy, offsetof(LegacySettings, checksum))) return false;
+    candidate.magic = legacy.magic;
+    candidate.language = legacy.language;
+    candidate.textSize = legacy.textSize;
+  }
+  if (candidate.magic != SETTINGS_MAGIC || candidate.language > 1 ||
+      candidate.textSize >= TEXT_SIZE_COUNT ||
+      candidate.typeface >= static_cast<uint32_t>(TextReader::Typeface::Count)) return false;
   language = static_cast<strings::Language>(candidate.language);
   textSize = static_cast<TextReader::TextSize>(candidate.textSize);
-  textSizeUnsaved = false;
+  typeface = static_cast<TextReader::Typeface>(candidate.typeface);
+  readingStyleUnsaved = false;
   return true;
 }
 
@@ -434,18 +452,20 @@ void loadSettings() {
   if (!readSettings(SETTINGS_PATH)) readSettings("/.pagepet/settings.dat.bak");
 }
 
-bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSize) {
+bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSize, TextReader::Typeface newTypeface) {
   if (!cardReady) return false;
   SavedSettings value{};
   value.magic = SETTINGS_MAGIC;
   value.version = SETTINGS_VERSION;
   value.language = static_cast<uint32_t>(newLanguage);
   value.textSize = static_cast<uint32_t>(newTextSize);
+  value.typeface = static_cast<uint32_t>(newTypeface);
   value.checksum = checksum(&value, offsetof(SavedSettings, checksum));
   if (!writeAtomic(card, SETTINGS_PATH, &value, sizeof(value))) return false;
   language = newLanguage;
   textSize = newTextSize;
-  textSizeUnsaved = false;
+  typeface = newTypeface;
+  readingStyleUnsaved = false;
   return true;
 }
 
@@ -589,7 +609,8 @@ void openBook(const char* path) {
     offset = found ? position.characterOffset : 0;
     spine = found ? position.spine : 0;
   }
-  if (!reader.open(card, display, absolute, offset, display.getDisplayHeight(), display.getDisplayWidth(), textSize, spine)) {
+  if (!reader.open(card, display, absolute, offset, display.getDisplayHeight(), display.getDisplayWidth(),
+                   textSize, spine, typeface)) {
     const auto status = reader.status();
     const auto key = status == freeink::book::BookStatus::Encrypted ? strings::Text::EncryptedBook
                    : status == freeink::book::BookStatus::OutOfMemory ? strings::Text::BookTooComplex
@@ -617,12 +638,18 @@ const char* textSizeLabel(TextReader::TextSize value) {
                                                      : strings::Text::TextSizeStandard);
 }
 
+const char* typefaceLabel(TextReader::Typeface value) {
+  constexpr strings::Text names[] = {strings::Text::TypefaceSans, strings::Text::TypefaceSerif,
+                                     strings::Text::TypefaceCondensed};
+  return uiText(names[static_cast<size_t>(value)]);
+}
+
 void drawSettings() {
   screen = Screen::Settings;
   display.clearScreen();
   auto target = canvas();
   screenTitle(target, uiText(strings::Text::DeviceSettings));
-  const strings::Text items[] = {strings::Text::InterfaceLanguage, strings::Text::TextSize,
+  const strings::Text items[] = {strings::Text::InterfaceLanguage, strings::Text::Settings,
                                  strings::Text::PetClock};
   char clock[32];
   petCalendar::Date date;
@@ -632,7 +659,9 @@ void drawSettings() {
   } else {
     snprintf(clock, sizeof(clock), "%s", uiText(strings::Text::ClockUnset));
   }
-  const char* values[] = {uiText(strings::Text::LanguageName), textSizeLabel(textSize), clock};
+  char readingStyle[96];
+  snprintf(readingStyle, sizeof(readingStyle), "%s / %s", typefaceLabel(typeface), textSizeLabel(textSize));
+  const char* values[] = {uiText(strings::Text::LanguageName), readingStyle, clock};
   for (size_t i = 0; i < SettingsItemCount; ++i) {
     const int16_t y = 112 + i * 94;
     if (settingsSelection == i) focusRow(target, y, 82);
@@ -666,6 +695,10 @@ size_t readingSettingsRow() {
   return reader.noteCount() + (reader.contentsCount() ? 1 : 0);
 }
 
+const char* contentsTitle() {
+  return uiText(reader.hasNamedContents() ? strings::Text::Contents : strings::Text::Sections);
+}
+
 void drawReadingMenu(bool missing = false) {
   screen = Screen::ReadingMenu;
   display.clearScreen();
@@ -682,7 +715,7 @@ void drawReadingMenu(bool missing = false) {
       reader.noteLabel(i, marker, sizeof(marker));
       title = marker;
     } else if (i < readingSettingsRow()) {
-      title = uiText(strings::Text::Contents);
+      title = contentsTitle();
     }
     label(target, 48, y + 12, 420, title);
   }
@@ -695,22 +728,36 @@ void drawContents(bool missing = false) {
   screen = Screen::Contents;
   display.clearScreen();
   auto target = canvas();
-  screenTitle(target, uiText(strings::Text::Contents));
+  screenTitle(target, contentsTitle());
   constexpr size_t visible = 8;
   const size_t first = (contentsSelection / visible) * visible;
-  for (size_t i = first; i < first + visible && i < reader.contentsCount(); ++i) {
+  const size_t end = std::min(first + visible, reader.contentsCount());
+  for (size_t i = first; i < end; ++i) {
     const int16_t y = 108 + (i - first) * 64;
     if (i == contentsSelection) focusRow(target, y, 56);
-    char title[128];
+    char title[256];
     uint8_t depth = 0;
-    if (!reader.contentsEntry(i, title, sizeof(title), depth)) {
+    if (!reader.hasNamedContents()) {
+      snprintf(title, sizeof(title), uiText(strings::Text::SectionNumber), static_cast<unsigned>(i + 1));
+    } else if (!reader.contentsEntry(i, title, sizeof(title), depth)) {
       showError(uiText(strings::Text::PageError), reader.path());
       return;
     }
-    const int indent = (depth < 4 ? depth : 4) * 14;
-    label(target, 48 + indent, y + 12, 420 - indent, title);
+    const int16_t indent = std::min<int16_t>(depth, 4) * 14;
+    if (static_cast<int>(i) == contentsCurrent) {
+      const int16_t markerX = 40 + indent;
+      target.fill({markerX, static_cast<int16_t>(y + 12), 5, 5}, ui::Paint::solid(ui::Color::Black));
+    }
+    ui::TextStyle titleStyle{};
+    titleStyle.maxLines = 2;
+    target.text({static_cast<int16_t>(48 + indent), static_cast<int16_t>(y + 3),
+                 static_cast<int16_t>(432 - indent), 52}, title, titleStyle);
   }
   if (missing) label(target, 48, 650, 420, uiText(strings::Text::SectionMissing));
+  char range[32];
+  snprintf(range, sizeof(range), "%u-%u / %u", static_cast<unsigned>(first + 1),
+           static_cast<unsigned>(end), static_cast<unsigned>(reader.contentsCount()));
+  smallLabel(target, 24, 706, 480, range, ui::TextAlign::Center);
   drawChrome(Screen::Contents);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
@@ -721,27 +768,39 @@ bool renderReadingPage() {
   return false;
 }
 
+TextReader::TextSize previewTextSize() {
+  return textSelection < TEXT_SIZE_COUNT ? static_cast<TextReader::TextSize>(textSelection) : textSize;
+}
+
+TextReader::Typeface previewTypeface() {
+  return textSelection < TEXT_SIZE_COUNT ? typeface
+                                        : static_cast<TextReader::Typeface>(textSelection - TEXT_SIZE_COUNT);
+}
+
 void drawReadingSettings(bool failed = false) {
   screen = Screen::ReadingSettings;
   display.clearScreen();
   auto target = canvas();
   screenTitle(target, uiText(strings::Text::Settings));
-  smallLabel(target, 40, 108, 448, uiText(strings::Text::TextSize));
-  const TextReader::TextSize sizes[] = {TextReader::TextSize::Small, TextReader::TextSize::Standard};
-  for (size_t i = 0; i < 2; ++i) {
-    const int16_t y = 154 + i * 76;
-    if (pendingTextSize == sizes[i]) focusRow(target, y, 64);
-    label(target, 48, y + 16, 300, textSizeLabel(sizes[i]));
-    if (textSize == sizes[i] && !textSizeUnsaved) {
-      smallLabel(target, 348, y + 19, 132, uiText(strings::Text::CurrentSize), ui::TextAlign::Right);
+  smallLabel(target, 40, 98, 448, uiText(strings::Text::TextSize));
+  smallLabel(target, 40, 246, 448, uiText(strings::Text::Typeface));
+  for (size_t i = 0; i < TEXT_CHOICES; ++i) {
+    const bool sizeRow = i < TEXT_SIZE_COUNT;
+    const auto rowSize = static_cast<TextReader::TextSize>(i);
+    const auto rowTypeface = sizeRow ? typeface : static_cast<TextReader::Typeface>(i - TEXT_SIZE_COUNT);
+    const int16_t y = sizeRow ? 130 + i * 50 : 278 + (i - TEXT_SIZE_COUNT) * 50;
+    if (textSelection == i) focusRow(target, y, 44);
+    label(target, 48, y + 6, 300, sizeRow ? textSizeLabel(rowSize) : typefaceLabel(rowTypeface));
+    if (!readingStyleUnsaved && (sizeRow ? textSize == rowSize : typeface == rowTypeface)) {
+      smallLabel(target, 348, y + 7, 132, uiText(strings::Text::CurrentSize), ui::TextAlign::Right);
     }
   }
-  smallLabel(target, 40, 338, 448, uiText(strings::Text::Preview));
-  target.line({40, 378}, {488, 378}, 1, ui::Paint::solid(ui::Color::Black));
-  target.setFont(pendingTextSize == TextReader::TextSize::Small ? ui::kReaderSmallFont : ui::kReaderFont);
+  target.line({40, 447}, {488, 447}, 1, ui::Paint::solid(ui::Color::Black));
+  smallLabel(target, 40, 458, 448, uiText(strings::Text::Preview));
+  target.setFont(TextReader::fontFor(previewTextSize(), previewTypeface()));
   ui::TextStyle preview{};
   preview.maxLines = 6;
-  target.text({40, 402, 448, 200}, uiText(strings::Text::PreviewPassage), preview);
+  target.text({40, 498, 448, 160}, uiText(strings::Text::PreviewPassage), preview);
   target.setFont(ui::kReaderFont);
   smallLabel(target, 40, 664, 448,
              uiText(failed ? strings::Text::SettingsError : strings::Text::PositionKept));
@@ -751,8 +810,8 @@ void drawReadingSettings(bool failed = false) {
 
 void openTextSettings(Screen parent) {
   textSettingsParent = parent;
-  pendingTextSize = textSize;
-  drawReadingSettings(textSizeUnsaved);
+  textSelection = static_cast<size_t>(textSize);
+  drawReadingSettings(readingStyleUnsaved);
 }
 
 void returnFromTextSettings() {
@@ -763,9 +822,12 @@ void returnFromTextSettings() {
   }
 }
 
-void applyTextSize() {
-  if (textSettingsParent == Screen::Settings || pendingTextSize == textSize) {
-    if ((pendingTextSize == textSize && !textSizeUnsaved) || saveSettings(language, pendingTextSize)) {
+void applyReadingStyle() {
+  const auto newSize = previewTextSize();
+  const auto newTypeface = previewTypeface();
+  const bool unchanged = newSize == textSize && newTypeface == typeface;
+  if (textSettingsParent == Screen::Settings || unchanged) {
+    if ((unchanged && !readingStyleUnsaved) || saveSettings(language, newSize, newTypeface)) {
       returnFromTextSettings();
     } else drawReadingSettings(true);
     return;
@@ -776,7 +838,8 @@ void applyTextSize() {
   char path[sizeof(saved.path)]{};
   snprintf(path, sizeof(path), "%s", reader.path());
   reader.close();
-  if (!reader.open(card, display, path, offset, display.getDisplayHeight(), display.getDisplayWidth(), pendingTextSize, spine)) {
+  if (!reader.open(card, display, path, offset, display.getDisplayHeight(), display.getDisplayWidth(),
+                   newSize, spine, newTypeface)) {
     showError(uiText(strings::Text::OpenError), path);
     return;
   }
@@ -788,9 +851,10 @@ void applyTextSize() {
   pet.beginSession(millis());
   petRenderedPage();
   saveState(true);
-  if (!saveSettings(language, pendingTextSize)) {
-    textSize = pendingTextSize;
-    textSizeUnsaved = true;
+  if (!saveSettings(language, newSize, newTypeface)) {
+    textSize = newSize;
+    typeface = newTypeface;
+    readingStyleUnsaved = true;
     drawReadingSettings(true);
   }
 }
@@ -1087,7 +1151,17 @@ void setup() {
   Serial.begin(115200);
   input.begin();
   reader.setRenderCallback([] {
-    if (screen == Screen::Reading) rememberReadingPosition();
+    if (screen == Screen::Reading) {
+      rememberReadingPosition();
+      if (reader.isEpub()) {
+        char location[96];
+        snprintf(location, sizeof(location), uiText(strings::Text::EpubLocation),
+                 static_cast<unsigned long>(reader.spine() + 1), static_cast<unsigned long>(reader.spineCount()),
+                 static_cast<unsigned long>(reader.page() + 1), static_cast<unsigned long>(reader.pageCount()));
+        auto target = canvas();
+        smallLabel(target, 26, 0, 370, location);
+      }
+    }
     drawChrome(screen);
   });
   reader.setBuildCallback([] {
@@ -1146,7 +1220,7 @@ void loop() {
       if (settingsSelection == LanguageItem) {
         pendingLanguage = language;
         drawLanguage();
-      } else if (settingsSelection == TextSizeItem) openTextSettings(Screen::Settings);
+      } else if (settingsSelection == ReadingStyleItem) openTextSettings(Screen::Settings);
       else openClock(Screen::Settings);
     }
   } else if (screen == Screen::Language) {
@@ -1156,7 +1230,7 @@ void loop() {
                                                                       : strings::Language::English;
       drawLanguage();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
-      if (pendingLanguage == language || saveSettings(pendingLanguage, textSize)) drawSettings();
+      if (pendingLanguage == language || saveSettings(pendingLanguage, textSize, typeface)) drawSettings();
       else drawLanguage(true);
     }
   } else if (screen == Screen::Library) {
@@ -1231,7 +1305,8 @@ void loop() {
       if (readingMenuSelection == readingSettingsRow()) {
         openTextSettings(Screen::Reading);
       } else if (readingMenuSelection == reader.noteCount()) {
-        contentsSelection = 0;
+        contentsCurrent = reader.currentContentsEntry();
+        contentsSelection = contentsCurrent >= 0 ? static_cast<size_t>(contentsCurrent) : 0;
         drawContents();
       } else {
         saveState(true);
@@ -1286,11 +1361,10 @@ void loop() {
     if (input.wasReleased(InputManager::BTN_BACK)) {
       returnFromTextSettings();
     } else if (previousReleased() || nextReleased()) {
-      pendingTextSize = pendingTextSize == TextReader::TextSize::Small ? TextReader::TextSize::Standard
-                                                                        : TextReader::TextSize::Small;
-      drawReadingSettings(textSizeUnsaved);
+      textSelection = (textSelection + (nextReleased() ? 1 : TEXT_CHOICES - 1)) % TEXT_CHOICES;
+      drawReadingSettings(readingStyleUnsaved);
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
-      applyTextSize();
+      applyReadingStyle();
     }
   } else if (screen == Screen::Companion) {
     if (input.wasReleased(InputManager::BTN_BACK)) drawHome();

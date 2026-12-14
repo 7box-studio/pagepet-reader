@@ -86,6 +86,12 @@ int main(int argc, char** argv) {
     assert(reader.render(display));
     assert(open(name, 0, 1));
     assert(reader.previous(display) == Move::End && reader.spine() == 1);
+    assert(!reader.hasNamedContents() && reader.contentsCount() == 5);
+    assert(reader.currentContentsEntry() == 1);
+    assert(reader.jumpToContents(display, 2) == TextReader::JumpResult::Missing);
+    assert(reader.spine() == 1 && reader.render(display));
+    assert(reader.jumpToContents(display, 3) == TextReader::JumpResult::Opened);
+    assert(reader.currentContentsEntry() == 3 && reader.page() == 0);
     reader.close();
   }
   assert(open("/replace.epub") && reader.render(display));

@@ -5,6 +5,10 @@
 
 #include <Arduino.h>
 #include <FreeInkDisplay.h>
+#include <ReaderCondensedFont.h>
+#include <ReaderCondensedSmallFont.h>
+#include <ReaderSerifFont.h>
+#include <ReaderSerifSmallFont.h>
 #include <layout/ChapterLayout.h>
 
 #include <cstdio>
@@ -47,9 +51,19 @@ void TextReader::notifyBuild() {
   buildShown_ = true;
 }
 
+const freeink::ui::BitmapFont& TextReader::fontFor(TextSize size, Typeface typeface) {
+  namespace ui = freeink::ui;
+  const bool small = size == TextSize::Small;
+  switch (typeface) {
+    case Typeface::Serif: return small ? ui::kReaderSerifSmallFont : ui::kReaderSerifFont;
+    case Typeface::Condensed: return small ? ui::kReaderCondensedSmallFont : ui::kReaderCondensedFont;
+    default: return small ? ui::kReaderSmallFont : ui::kReaderFont;
+  }
+}
+
 bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, const char* path,
                       uint32_t savedChar, uint16_t width, uint16_t height, TextSize textSize,
-                      uint32_t savedSpine) {
+                      uint32_t savedSpine, Typeface typeface) {
   close();
   buildShown_ = false;
   status_ = BookStatus::Ok;
@@ -66,9 +80,7 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
   memcpy(path_, path, strlen(path) + 1);
   epub_ = isEpubPath(path);
 
-  fonts_ = FontChain{};
-  auto* activeFont = textSize_ == TextSize::Small ? &smallFont_ : &standardFont_;
-  if (!fonts_.add(activeFont)) { close(); return false; }
+  if (!fonts_.add(&activeFont_.emplace(fontFor(textSize_, typeface)))) { close(); return false; }
   layout_ = LayoutParams{};
   layout_.pageWidth = width;
   layout_.pageHeight = height;
@@ -88,7 +100,8 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
   }
   // Include the container's CRC-bearing directory: replacing a book at the
   // same path must invalidate chapter pages even if its byte size is unchanged.
-  generation_ = layoutGenerationHash(layout_, 0x50455402u ^ fingerprint);
+  const uint32_t fontFingerprint = 0x50455402u + static_cast<uint32_t>(typeface);
+  generation_ = layoutGenerationHash(layout_, fontFingerprint ^ fingerprint);
   const uint32_t firstSpine = savedSpine < spineCount() ? savedSpine : 0;
   if (!openChapter(display, firstSpine, firstSpine == savedSpine ? savedChar : 0)) {
     close();
@@ -234,7 +247,8 @@ bool TextReader::openChapter(freeink::FreeInkDisplay& display, uint32_t chapter,
   pageArena_.init(pageMemory_.get(), PAGE_BYTES);
   spine_ = chapter;
   page_ = cacheReader_.pageForChar(character);
-  character_ = cacheReader_.charStart(page_);
+  // Retain a valid resume offset inside the page across repeated reflows.
+  character_ = character <= cacheReader_.totalChars() ? character : cacheReader_.charStart(page_);
   return true;
 }
 
@@ -377,8 +391,33 @@ bool TextReader::returnFromNote(freeink::FreeInkDisplay& display) {
 bool TextReader::restorePage(freeink::FreeInkDisplay& display, uint32_t spine, uint32_t page,
                              uint32_t character) {
   if (!openChapter(display, spine, character)) return false;
-  if (page < pageCount() && cacheReader_.charStart(page) == character) page_ = page;
+  if (page < pageCount() && cacheReader_.charStart(page) == cacheReader_.charStart(page_)) page_ = page;
   return true;
+}
+
+size_t TextReader::contentsCount() const {
+  if (!epub_) return 0;
+  if (hasNamedContents()) return catalog_.tocCount();
+  return spineCount() > 1 ? spineCount() : 0;
+}
+
+int TextReader::currentContentsEntry() const {
+  if (!contentsCount()) return -1;
+  if (!hasNamedContents()) return static_cast<int>(spine_);
+  const int chapter = static_cast<int>(spine_);
+  for (int index = catalog_.tocIndexForSpine(chapter); index >= 0; --index) {
+    BookCatalog::TocItem item{};
+    char title[2], fragment[512];
+    if (catalog_.tocItem(index, &item, title, sizeof(title), fragment, sizeof(fragment)) != BookStatus::Ok) break;
+    if (item.spineIndex < 0 || item.spineIndex > chapter) continue;
+    if (item.spineIndex < chapter) break;
+    uint32_t offset = 0;
+    if (!item.hasFragment ||
+        (cacheReader_.charForAnchor(ZipCatalog::hashPath(fragment), &offset) && offset <= character_)) {
+      return index;
+    }
+  }
+  return chapter > 0 ? catalog_.tocIndexForSpine(chapter - 1) : -1;
 }
 
 bool TextReader::contentsEntry(size_t index, char* title, size_t capacity, uint8_t& depth) const {
@@ -392,11 +431,17 @@ bool TextReader::contentsEntry(size_t index, char* title, size_t capacity, uint8
 }
 
 TextReader::JumpResult TextReader::jumpToContents(freeink::FreeInkDisplay& display, size_t index) {
+  if (index >= contentsCount()) return JumpResult::Missing;
   BookCatalog::TocItem item{};
-  char title[2], fragment[512];
-  status_ = catalog_.tocItem(index, &item, title, sizeof(title), fragment, sizeof(fragment));
-  if (status_ != BookStatus::Ok) return JumpResult::Error;
-  if (item.spineIndex < 0) return JumpResult::Missing;
+  char fragment[512];
+  if (hasNamedContents()) {
+    char title[2];
+    status_ = catalog_.tocItem(index, &item, title, sizeof(title), fragment, sizeof(fragment));
+    if (status_ != BookStatus::Ok) return JumpResult::Error;
+    if (item.spineIndex < 0) return JumpResult::Missing;
+  } else {
+    item.spineIndex = static_cast<int>(index);
+  }
 
   const uint32_t sourceSpine = spine_, sourcePage = page_, sourceCharacter = character_;
   const auto targetSpine = static_cast<uint32_t>(item.spineIndex);
@@ -410,7 +455,7 @@ TextReader::JumpResult TextReader::jumpToContents(freeink::FreeInkDisplay& displ
     return JumpResult::Missing;
   }
   page_ = item.hasFragment ? cacheReader_.pageForChar(offset) : 0;
-  character_ = cacheReader_.charStart(page_);
+  character_ = offset;
   progressPage_ += 2;
   return JumpResult::Opened;
 }
@@ -470,6 +515,8 @@ void TextReader::close() {
   cache_.close();
   cacheReader_ = PageCacheReader{};
   catalog_ = BookCatalog{};
+  fonts_ = FontChain{};
+  activeFont_.reset();
   layout_ = LayoutParams{};
   pageArena_.init(nullptr, 0);
   indexArena_.init(nullptr, 0);

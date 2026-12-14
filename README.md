@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/pagepet-reader-mascot.png" alt="PagePet dragon with an open book" width="180">
+  <img src="assets/pagepet-reader-mascot.png" alt="Monochrome PagePet dragon" width="180">
 </p>
 
 <h1 align="center">PagePet Reader</h1>
@@ -19,7 +19,7 @@ This is an early development build. It currently provides:
 - A separate folder-based library, PagePet screen, and English/Russian interface switch, all operated by buttons.
 - A monochrome dragon on the optional PagePet screen, drawn from an 8 KB flash-resident sprite without an extra image buffer.
 - A local reading calendar, daily streak, and unlockable accessories for the dragon.
-- Two text sizes with a preview before applying; the current position is retained when pages are rebuilt.
+- Three bundled typefaces, each in two sizes, with a preview before applying. The reading position is retained when pages are rebuilt.
 - Sleep through the power button.
 - Battery icon, percentage and charging marker on every screen, including reading. The X3 gauge is sampled at most every 30 seconds when drawing; no timer refreshes the e-ink just to update battery text. Failed reads keep the last good percentage; before the first good sample, the label is `--%`.
 - Contextual labels for the four front buttons and arrows beside the side buttons.
@@ -33,13 +33,13 @@ The measurement procedure for future hardware runs is in the [X3 benchmark check
 
 ## Interface
 
-Home gives the last book its own reading card. A solid outline and black spine mark the selected row on the monochrome screen. Library repeats the selected filename in a smaller two-line area to help distinguish long titles. Reading settings show both sizes, mark the current one, and preview the selected size before applying it. Back cancels the selection and returns to reading.
+Home gives the last book its own reading card. A solid outline and black spine mark the selected row on the monochrome screen. Library repeats the selected filename in a smaller two-line area to help distinguish long titles. Reading settings mark the current size and typeface and preview the selected option before applying it. Back cancels the selection and returns to reading.
 
 <p align="center">
   <img src="docs/screenshots/home-en.png" alt="Home with Continue reading selected" width="160">
   <img src="docs/screenshots/library-en.png" alt="Library with a long selected filename shown below the list" width="160">
-  <img src="docs/screenshots/device-settings-en.png" alt="Settings showing the language, text size, and local clock" width="160">
-  <img src="docs/screenshots/settings-en.png" alt="Text size choices with a reading preview" width="160">
+  <img src="docs/screenshots/device-settings-en.png" alt="Settings showing language, reading settings, and the local clock" width="160">
+  <img src="docs/screenshots/settings-en.png" alt="Text size and typeface choices with a reading preview" width="160">
 </p>
 
 <p align="center">
@@ -55,9 +55,9 @@ Screenshots show the actual 528×792 framebuffer from the desktop simulator with
 | Screen | Controls |
 | --- | --- |
 | Home | Continue reading, Library, PagePet, and Settings. Confirm activates the selected row. Back resumes the saved book directly. |
-| Settings | Choose language, preview and change the default text size, or set the local clock. Back returns Home. |
+| Settings | Choose language, preview and change the text size and typeface, or set the local clock. Back returns Home. |
 | Library | Up/Down or Left/Right selects a folder/book; Confirm opens it. Back goes to the parent folder, or Home from the card root. |
-| Reading | Side buttons or front Left/Right: previous/next page. Confirm opens the reading menu when the book has contents or the page has footnotes. Otherwise it opens text settings. Back: return to the book's folder with that book selected. The bottom boxes name each front button's action. |
+| Reading | Side buttons or front Left/Right: previous/next page. Confirm opens the reading menu when the book has contents, multiple EPUB sections, or footnotes on the page. Otherwise it opens text settings. Back: return to the book's folder with that book selected. The bottom boxes name each front button's action. |
 | Reading menu | Up/Down selects a footnote, Contents, or text settings. Confirm opens the selection. In a footnote, the page buttons turn pages and Back returns to the source page. |
 | Contents | Up/Down selects a chapter or section. Confirm jumps to it and saves the new position. Back returns to the book at the current position. |
 | PagePet | View today's progress and open the calendar or accessories. Back returns Home. |
@@ -70,9 +70,9 @@ Continue reading saves the full book path and restores nested books after sleep/
 
 EPUB uses the existing FreeInkBook streaming engine. First open creates a container catalog on SD and paginates only the current chapter; later chapters are built when reached. Warm opens reuse that catalog and chapter cache. Ordinary text page turns read cached pages without ZIP decompression or XML parsing, and there is no background whole-book processing. A progress screen appears only when a cache needs building. One very long chapter can still take time on its first open.
 
-Reading positions store the chapter and character offset and survive text-size changes. Existing TXT saves are migrated automatically. Replacing an EPUB at the same path invalidates pages using its ZIP directory, including entry CRCs.
+Reading positions store the chapter and character offset and survive changes to text size and typeface. Existing TXT saves are migrated automatically. Replacing an EPUB at the same path invalidates pages using its ZIP directory, including entry CRCs.
 
-The small-memory profile uses a 112 KiB temporary build buffer, a catalog capped at 64 KiB, and 32 + 20 KiB for the current chapter index and page. Builds also borrow the existing framebuffer; build and reading buffers do not coexist. PNG/JPEG images use a separate temporary 96 KiB budget only on illustrated pages; images exceeding available memory or using unsupported formats may be omitted. XML/image library allocations and system memory are additional to these arena budgets. Oversized catalogs or chapters fail through the retry/Home screen. DRM, embedded fonts, full browser CSS, and fixed-layout fidelity are not supported yet. The contents list uses the EPUB navigation document or NCX and reads up to eight rows at a time from the SD catalog. Superscript links can open notes in the same or a separate XHTML file. Sleep and restart resume the source page, and viewing notes does not advance PagePet.
+The small-memory profile uses a 112 KiB temporary build buffer, a catalog capped at 64 KiB, and 32 + 20 KiB for the current chapter index and page. Builds also borrow the existing framebuffer; build and reading buffers do not coexist. PNG/JPEG images use a separate temporary 96 KiB budget only on illustrated pages; images exceeding available memory or using unsupported formats may be omitted. XML/image library allocations and system memory are additional to these arena budgets. Oversized catalogs or chapters fail through the retry/Home screen. DRM, embedded fonts, full browser CSS, and fixed-layout fidelity are not supported yet. The contents list uses the EPUB navigation document or NCX and reads up to eight rows at a time from the SD catalog. It opens near the current reading position and wraps long section titles. If a book has multiple sections and no table of contents, the reading menu offers a numbered section list. The running header shows the section and page within it. Superscript links can open notes in the same or a separate XHTML file. Sleep and restart resume the source page, and viewing notes does not advance PagePet.
 
 ## PagePet
 
@@ -98,9 +98,9 @@ pio run -e x3
 
 Run `./test/host/run.sh` for integration tests using real EPUB parsing, layout, bitmap fonts, page caches and save migration, with simulated SD/display hardware. It requires C/C++ compilers and Python 3. Set `PAGEPET_SANITIZE=1` to enable AddressSanitizer/UBSan when those runtimes are installed. Tests include compressed/stored EPUB, empty chapters, relayout/resume, same-size replacement, large chapters/catalogs, images/links, malformed input, and SD write/read failures.
 
-The firmware uses [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) for X3 hardware and book layout, and [PagePet](https://github.com/7box-studio/pagepet) for the companion. The two embedded reader sizes are generated from DejaVu Sans; its license is in `licenses/DejaVuSans-LICENSE.txt`.
+The firmware uses [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk) for X3 hardware and book layout, and [PagePet](https://github.com/7box-studio/pagepet) for the companion. The reader bundles DejaVu Sans, DejaVu Serif, and DejaVu Sans Condensed at 18 and 22 px. The font license is in `licenses/DejaVuSans-LICENSE.txt`.
 
-The pet artwork source is `assets/pagepet-dragon.svg`. After changing it, run `python3 tools/generate_dragon_sprite.py` (requires ImageMagick) and commit the regenerated `include/DragonSprite.h`. Only the 1-bit sprite is compiled into firmware; the color SVG is not loaded on the X3.
+The monochrome pet artwork source is `assets/pagepet-dragon.svg`. After changing it, run `python3 tools/generate_dragon_sprite.py` with librsvg and Pillow installed. This regenerates the one-bit firmware sprite and the README mascot.
 
 ## Desktop simulator
 

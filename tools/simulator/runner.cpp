@@ -87,6 +87,7 @@ void emitFrame() {
             << ",\"character\":" << reader.characterOffset()
             << ",\"language\":" << static_cast<unsigned>(language)
             << ",\"textSize\":" << static_cast<unsigned>(textSize)
+            << ",\"typeface\":" << static_cast<unsigned>(typeface)
             << ",\"progressPage\":" << reader.progressPage()
             << ",\"petPages\":" << pet.state().valid_pages
             << ",\"petAccessory\":" << firstWornAccessory()
