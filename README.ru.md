@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/pagepet-reader-mascot.png" alt="Чёрно-белый дракончик PagePet" width="180">
+  <img src="assets/pagepet-pixel-dragon.png" alt="Чёрно-белый пиксельный дракончик PagePet" width="180">
 </p>
 
 <h1 align="center">PagePet Reader</h1>
@@ -33,19 +33,24 @@ PagePet Reader — прошивка для **Xteink X3**. Её главная з
 
 ## Интерфейс
 
+### Дракончик и гардероб
+
+<p align="center">
+  <img src="docs/screenshots/dragon-outfit-ru.png" alt="Пиксельный дракончик в короне, очках и шарфе держит сумку" width="190">
+  <img src="docs/screenshots/wardrobe-rewards-ru.png" alt="Примерка шарфа и прогресс получения трёх аксессуаров" width="190">
+  <img src="docs/screenshots/pagepet-calendar-ru.png" alt="Календарь с двумя выполненными целями и серией в два дня" width="190">
+</p>
+
+### Чтение
+
 Последняя книга выделена отдельной карточкой на главном экране. Чёрный контур и полоса слева обозначают выбранную строку на монохромном экране. В библиотеке имя выбранного файла повторяется мелким шрифтом в две строки — так проще различать длинные названия. В настройках чтения можно выбрать размер и шрифт, а перед применением посмотреть образец. Кнопка «Назад» отменяет выбор и возвращает к чтению.
 
 <p align="center">
+  <img src="docs/screenshots/epub-reading-ru.png" alt="Чтение EPUB с номером раздела и страницы над текстом" width="160">
+  <img src="docs/screenshots/typeface-preview-ru.png" alt="Настройки размера и шрифта текста с образцом" width="160">
   <img src="docs/screenshots/home-ru.png" alt="Главный экран с выбранной карточкой продолжения книги" width="160">
   <img src="docs/screenshots/library-ru.png" alt="Библиотека с длинным именем выбранной книги под списком" width="160">
   <img src="docs/screenshots/device-settings-ru.png" alt="Настройки языка, чтения и местного времени" width="160">
-  <img src="docs/screenshots/settings-ru.png" alt="Настройки размера и шрифта текста с образцом" width="160">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/pagepet-ru.png" alt="Пиксельный дракончик в короне, очках и шарфе держит сумку" width="160">
-  <img src="docs/screenshots/pagepet-calendar-ru.png" alt="Календарь с двумя выполненными целями и серией в два дня" width="160">
-  <img src="docs/screenshots/pagepet-accessories-ru.png" alt="Примерка шарфа и прогресс получения трёх аксессуаров" width="160">
 </p>
 
 Снимки получены из настоящего буфера 528×792 в настольном симуляторе с пробными книгами. Отображение на физическом e-ink ещё нужно проверить на устройстве.

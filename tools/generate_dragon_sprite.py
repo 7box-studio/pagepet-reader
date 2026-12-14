@@ -17,7 +17,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "assets" / "pagepet-dragon.svg"
 OUTPUT = ROOT / "include" / "DragonSprite.h"
-MASCOT = ROOT / "assets" / "pagepet-reader-mascot.png"
+MASCOT = ROOT / "assets" / "pagepet-pixel-dragon.png"
 WIDTH = HEIGHT = 256
 
 

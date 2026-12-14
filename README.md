@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/pagepet-reader-mascot.png" alt="Monochrome PagePet dragon" width="180">
+  <img src="assets/pagepet-pixel-dragon.png" alt="Monochrome PagePet dragon in pixel art" width="180">
 </p>
 
 <h1 align="center">PagePet Reader</h1>
@@ -33,19 +33,24 @@ The measurement procedure for future hardware runs is in the [X3 benchmark check
 
 ## Interface
 
+### Dragon and wardrobe
+
+<p align="center">
+  <img src="docs/screenshots/dragon-outfit-en.png" alt="Pixel dragon wearing a crown, glasses and scarf and holding a satchel" width="190">
+  <img src="docs/screenshots/wardrobe-rewards-en.png" alt="Scarf preview with progress toward three accessory rewards" width="190">
+  <img src="docs/screenshots/pagepet-calendar-en.png" alt="Reading calendar with two completed days and a two-day streak" width="190">
+</p>
+
+### Reading
+
 Home gives the last book its own reading card. A solid outline and black spine mark the selected row on the monochrome screen. Library repeats the selected filename in a smaller two-line area to help distinguish long titles. Reading settings mark the current size and typeface and preview the selected option before applying it. Back cancels the selection and returns to reading.
 
 <p align="center">
+  <img src="docs/screenshots/epub-reading-en.png" alt="EPUB reading screen with section and page numbers above the text" width="160">
+  <img src="docs/screenshots/typeface-preview-en.png" alt="Text size and typeface choices with a reading preview" width="160">
   <img src="docs/screenshots/home-en.png" alt="Home with Continue reading selected" width="160">
   <img src="docs/screenshots/library-en.png" alt="Library with a long selected filename shown below the list" width="160">
   <img src="docs/screenshots/device-settings-en.png" alt="Settings showing language, reading settings, and the local clock" width="160">
-  <img src="docs/screenshots/settings-en.png" alt="Text size and typeface choices with a reading preview" width="160">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/pagepet-en.png" alt="Pixel dragon wearing a crown, glasses and scarf and holding a satchel" width="160">
-  <img src="docs/screenshots/pagepet-calendar-en.png" alt="Reading calendar with two completed days and a two-day streak" width="160">
-  <img src="docs/screenshots/pagepet-accessories-en.png" alt="Scarf preview with progress toward three accessory rewards" width="160">
 </p>
 
 Screenshots show the actual 528×792 framebuffer from the desktop simulator with sample books; physical e-ink appearance still needs device validation.
