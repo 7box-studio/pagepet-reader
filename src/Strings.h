@@ -107,6 +107,11 @@ enum class Text : uint8_t {
   Sections,
   SectionNumber,
   EpubLocation,
+  PetAccessoryScarf,
+  PetAccessorySatchel,
+  PetAccessoryCrown,
+  PetAccessoryStreakProgress,
+  PetAccessoryLevelProgress,
   Count,
 };
 
@@ -133,7 +138,7 @@ inline const char* tr(Text key, Language language) {
       "Year", "Month", "Day", "Hour", "Minute",
       "Streak: %u days", "Today: %u / %u pages", "Filled circle: daily goal met",
       "None", "Reading lantern", "Pocket book", "Round glasses",
-      "Equipped", "Unlocks at %u pages", "Could not save accessory.", "Back",
+      "Equipped", "Pages read: %lu / %u", "Could not save accessory.", "Back",
       "Daily goal", "%u pages", "Tomorrow's goal: %u pages",
       "The new goal applies from the next local day.", "Could not save the daily goal.",
       "Best: %u days", "Settings", "English", "Not set",
@@ -142,6 +147,8 @@ inline const char* tr(Text key, Language language) {
       "Wear", "Remove", "Clear all",
       "Typeface", "Sans serif", "Serif", "Condensed",
       "Sections", "Section %u", "Section %lu/%lu   Page %lu/%lu",
+      "Striped scarf", "Book satchel", "Reader's crown",
+      "Best streak: %lu / %u days", "Level: %lu / %u",
   };
   static constexpr const char* RU[] = {
       "PagePet Reader", "Книги", "Вставьте карту microSD", "Добавьте .txt или .epub на карту",
@@ -165,7 +172,7 @@ inline const char* tr(Text key, Language language) {
       "Год", "Месяц", "День", "Час", "Минута",
       "Серия: %u дн.", "Сегодня: %u / %u стр.", "Закрашенный круг: цель дня выполнена",
       "Без аксессуара", "Фонарик", "Карманная книга", "Круглые очки",
-      "Выбран", "Откроется после %u стр.", "Не удалось сохранить аксессуар.", "Назад",
+      "Выбран", "Страницы: %lu / %u", "Не удалось сохранить аксессуар.", "Назад",
       "Цель дня", "%u стр.", "Цель на завтра: %u стр.",
       "Новая цель действует со следующего дня.", "Не удалось сохранить цель дня.",
       "Рекорд: %u дн.", "Настройки", "Русский", "Не настроены",
@@ -174,6 +181,8 @@ inline const char* tr(Text key, Language language) {
       "Надеть", "Снять", "Снять всё",
       "Шрифт", "Без засечек", "С засечками", "Узкий",
       "Разделы", "Раздел %u", "Раздел %lu/%lu   Стр. %lu/%lu",
+      "Полосатый шарф", "Сумка для книг", "Корона читателя",
+      "Рекорд серии: %lu / %u дн.", "Уровень: %lu / %u",
   };
   static_assert(sizeof(EN) / sizeof(EN[0]) == static_cast<unsigned>(Text::Count));
   static_assert(sizeof(RU) / sizeof(RU[0]) == static_cast<unsigned>(Text::Count));

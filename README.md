@@ -43,9 +43,9 @@ Home gives the last book its own reading card. A solid outline and black spine m
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/pagepet-en.png" alt="PagePet dragon wearing a cap, glasses and a medal and holding a lantern" width="160">
+  <img src="docs/screenshots/pagepet-en.png" alt="Pixel dragon wearing a crown, glasses and scarf and holding a satchel" width="160">
   <img src="docs/screenshots/pagepet-calendar-en.png" alt="Reading calendar with two completed days and a two-day streak" width="160">
-  <img src="docs/screenshots/pagepet-accessories-en.png" alt="Accessories with an outfit preview on the dragon" width="160">
+  <img src="docs/screenshots/pagepet-accessories-en.png" alt="Scarf preview with progress toward three accessory rewards" width="160">
 </p>
 
 Screenshots show the actual 528×792 framebuffer from the desktop simulator with sample books; physical e-ink appearance still needs device validation.
@@ -82,9 +82,9 @@ Use the side buttons to browse back to the earliest month with a saved goal comp
 
 The calendar shows the best streak alongside the current one. The record is saved on the microSD card and survives missed days and restarts.
 
-If the calendar asks for the date, open **Clock**. Use Up/Down to change a field and Confirm to move to the next field and save. Set the X3 clock to local time. Reading still earns XP and accessory unlocks when the clock is unavailable.
+If the calendar asks for the date, open **Clock**. Use Up/Down to change a field and Confirm to move to the next field and save. Set the X3 clock to local time. Reading still earns XP and page-based rewards when the clock is unavailable.
 
-Open **PagePet → Accessories** to preview hats, glasses, medals and items the dragon can hold. The first cap unlocks at 10 credited pages and the star medal at 25. Select one item of each kind to wear them together. Confirm an equipped item to remove it. PagePet progress, calendar marks and the outfit are stored on the microSD card.
+Open **PagePet → Accessories** to preview items and see progress toward each locked reward. The book satchel unlocks at 35 credited pages, the reader’s crown at level 3, and the striped scarf after meeting the daily goal three days in a row. The scarf stays available once your best streak reaches three days. Wear one item in each slot and confirm an equipped item to remove it. PagePet progress, calendar marks and the outfit are stored on the microSD card.
 
 ## Build
 

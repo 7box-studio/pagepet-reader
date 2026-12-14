@@ -314,6 +314,98 @@ def test_pet_calendar(binary):
             backend.close()
 
 
+def test_accessory_unlocks(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-unlocks-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("A dragon found another book.\n" * 4000, encoding="utf-8")
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def key(command, screen=None):
+                backend.send(command)
+                state, frame = backend.ready()
+                if screen:
+                    assert state["screen"] == screen, state
+                return state, frame
+
+            def read_pages(count):
+                for _ in range(count):
+                    key("advance")
+                    state, _ = key("down", "reading")
+                return state
+
+            def open_wardrobe(item):
+                state, _ = key("ok", "accessories")
+                for _ in range((item - state["petAccessory"]) % 12):
+                    state, _ = key("down", "accessories")
+                return state
+
+            def visit_wardrobe(item):
+                key("back", "library")
+                home, _ = key("back", "home")
+                for _ in range((2 - home["selection"]) % 4):
+                    key("down", "home")
+                key("ok", "companion")
+                key("down", "companion")
+                return open_wardrobe(item)
+
+            def resume(from_preview=False):
+                if from_preview:
+                    key("back", "companion")
+                key("back", "home")
+                key("back", "reading")
+
+            key("clock 2028-02-27T12:00")
+            key("ok", "library")
+            key("ok", "reading")
+            read_pages(5)
+            key("clock 2028-02-28T12:00")
+            assert read_pages(5)["petBestStreak"] == 2
+            scarf_id, satchel_id, crown_id = 9, 10, 11
+            visit_wardrobe(scarf_id)
+            locked, preview = key("ok", "accessories")
+            assert locked["petOutfit"] == 0
+            save_png(preview, Path("/tmp/pagepet-wardrobe-locked.png"))
+            resume(from_preview=True)
+
+            key("clock 2028-02-29T12:00")
+            assert read_pages(5)["petBestStreak"] == 3
+            key("clock 2028-03-03T12:00")
+            assert visit_wardrobe(scarf_id)["petStreak"] == 0
+            scarf, _ = key("ok", "companion")
+            assert scarf["petOutfit"] == 1 << scarf_id
+            resume()
+
+            assert read_pages(19)["petPages"] == 34
+            visit_wardrobe(satchel_id)
+            assert key("ok", "accessories")[0]["petOutfit"] == 1 << scarf_id
+            resume(from_preview=True)
+            assert read_pages(1)["petPages"] == 35
+            visit_wardrobe(satchel_id)
+            current_outfit = (1 << scarf_id) | (1 << satchel_id)
+            assert key("ok", "companion")[0]["petOutfit"] == current_outfit
+            open_wardrobe(crown_id)
+            assert key("ok", "accessories")[0]["petOutfit"] == current_outfit
+            key("back", "companion")
+            open_wardrobe(4)  # Equip the cap so the crown can replace it later.
+            assert key("ok", "companion")[0]["petOutfit"] == current_outfit | (1 << 4)
+            resume()
+
+            assert read_pages(30)["petPages"] == 65
+            visit_wardrobe(3)  # Round glasses use a separate slot.
+            assert key("ok", "companion")[0]["petOutfit"] == current_outfit | (1 << 4) | (1 << 3)
+            open_wardrobe(crown_id)
+            equipped, outfit = key("ok", "companion")
+            current_outfit |= (1 << crown_id) | (1 << 3)
+            assert equipped["petOutfit"] == current_outfit
+            save_png(outfit, Path("/tmp/pagepet-wardrobe-unlocked.png"))
+            restored, _ = key("restart", "home")
+            assert restored["petOutfit"] == current_outfit and restored["petBestStreak"] == 3
+        finally:
+            backend.close()
+
+
 def main():
     binary = Path(".cache/simulator/pagepet-simulator").resolve()
     with tempfile.TemporaryDirectory(prefix="pagepet-simulator-") as folder:
@@ -549,7 +641,8 @@ def main():
     test_footnotes(binary)
     test_contents(binary)
     test_pet_calendar(binary)
-    print("Simulator application checks passed: EPUB/TXT, buttons, battery, settings, resume, sleep, SD retry, PagePet calendar, streak and accessories.")
+    test_accessory_unlocks(binary)
+    print("Simulator application checks passed: EPUB/TXT, buttons, battery, settings, resume, sleep, SD retry, PagePet calendar, streak, outfits and accessory unlocks.")
 
 
 if __name__ == "__main__":
