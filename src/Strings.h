@@ -112,6 +112,11 @@ enum class Text : uint8_t {
   PetAccessoryCrown,
   PetAccessoryStreakProgress,
   PetAccessoryLevelProgress,
+  PetUnlockedCount,
+  PetNextReward,
+  PetRewardPages,
+  PetRewardStreak,
+  PetWardrobeComplete,
   Count,
 };
 
@@ -149,6 +154,8 @@ inline const char* tr(Text key, Language language) {
       "Sections", "Section %u", "Section %lu/%lu   Page %lu/%lu",
       "Striped scarf", "Book satchel", "Reader's crown",
       "Best streak: %lu / %u days", "Level: %lu / %u",
+      "%u of %u unlocked", "Next: %s", "%lu / %u pages", "Best: %lu / %u days",
+      "Wardrobe complete",
   };
   static constexpr const char* RU[] = {
       "PagePet Reader", "Книги", "Вставьте карту microSD", "Добавьте .txt или .epub на карту",
@@ -183,6 +190,8 @@ inline const char* tr(Text key, Language language) {
       "Разделы", "Раздел %u", "Раздел %lu/%lu   Стр. %lu/%lu",
       "Полосатый шарф", "Сумка для книг", "Корона читателя",
       "Рекорд серии: %lu / %u дн.", "Уровень: %lu / %u",
+      "Открыто %u из %u", "Далее: %s", "%lu / %u стр.", "Рекорд: %lu / %u дн.",
+      "Гардероб собран",
   };
   static_assert(sizeof(EN) / sizeof(EN[0]) == static_cast<unsigned>(Text::Count));
   static_assert(sizeof(RU) / sizeof(RU[0]) == static_cast<unsigned>(Text::Count));

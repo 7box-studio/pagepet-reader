@@ -149,6 +149,31 @@ bool accessoryAvailable(size_t id) {
   return accessoryProgress(item.metric) >= item.required;
 }
 
+struct WardrobeProgress {
+  unsigned unlocked = 0;
+  size_t next = NoAccessory;
+};
+
+WardrobeProgress wardrobeProgress() {
+  WardrobeProgress result;
+  // IDs are persistent and are not ordered by unlock threshold. Show the
+  // nearest page reward first, then any remaining level or streak reward.
+  for (size_t i = 1; i < accessoryCount; ++i) {
+    if (accessoryAvailable(i)) {
+      ++result.unlocked;
+      continue;
+    }
+    const auto& item = accessories[i];
+    const auto& next = accessories[result.next];
+    if (result.next == NoAccessory ||
+        (item.metric == AccessoryMetric::Pages &&
+         (next.metric != AccessoryMetric::Pages || item.required < next.required))) {
+      result.next = i;
+    }
+  }
+  return result;
+}
+
 uint32_t outfitWith(size_t id, bool removeWorn = false) {
   if (id == NoAccessory) return 0;
   const uint32_t bit = accessoryBit(id);
@@ -968,11 +993,26 @@ void drawCompanion() {
   snprintf(progress, sizeof(progress), uiText(strings::Text::SessionPages),
            static_cast<unsigned>(pet.state().session_pages));
   smallLabel(target, 40, 474, 448, progress);
-  const strings::Text actions[] = {strings::Text::PetCalendar, strings::Text::PetAccessories};
-  for (size_t i = 0; i < 2; ++i) {
-    const int16_t y = 514 + i * 74;
-    if (petSelection == i) focusRow(target, y, 58);
-    label(target, 48, y + 13, 428, uiText(actions[i]));
+  if (petSelection == 0) focusRow(target, 514, 58);
+  label(target, 48, 527, 428, uiText(strings::Text::PetCalendar));
+  if (petSelection == 1) focusRow(target, 588, 92);
+  label(target, 48, 600, 240, uiText(strings::Text::PetAccessories));
+  const auto wardrobe = wardrobeProgress();
+  snprintf(progress, sizeof(progress), uiText(strings::Text::PetUnlockedCount),
+           wardrobe.unlocked, static_cast<unsigned>(accessoryCount - 1));
+  smallLabel(target, 288, 605, 190, progress, ui::TextAlign::Right);
+  if (wardrobe.next != NoAccessory) {
+    const auto& item = accessories[wardrobe.next];
+    snprintf(progress, sizeof(progress), uiText(strings::Text::PetNextReward), uiText(item.name));
+    smallLabel(target, 48, 640, 262, progress);
+    const auto format = item.metric == AccessoryMetric::BestStreak ? strings::Text::PetRewardStreak :
+                        item.metric == AccessoryMetric::Level ? strings::Text::PetAccessoryLevelProgress :
+                        strings::Text::PetRewardPages;
+    snprintf(progress, sizeof(progress), uiText(format),
+             static_cast<unsigned long>(accessoryProgress(item.metric)), item.required);
+    smallLabel(target, 310, 640, 168, progress, ui::TextAlign::Right);
+  } else {
+    smallLabel(target, 48, 640, 430, uiText(strings::Text::PetWardrobeComplete));
   }
   drawChrome(Screen::Companion);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);

@@ -80,6 +80,7 @@ void emitFrame() {
   }
   petCalendar::Date date;
   const int32_t today = petDay(date);
+  const auto wardrobe = wardrobeProgress();
   std::cout << ']'
             << ",\"book\":" << jsonString(reader.path())
             << ",\"chapter\":" << reader.spine() << ",\"chapters\":" << reader.spineCount()
@@ -92,6 +93,8 @@ void emitFrame() {
             << ",\"petPages\":" << pet.state().valid_pages
             << ",\"petAccessory\":" << firstWornAccessory()
             << ",\"petOutfit\":" << equippedAccessories
+            << ",\"petUnlocked\":" << wardrobe.unlocked
+            << ",\"petNextReward\":" << wardrobe.next
             << ",\"petStreak\":" << activeStreak(today)
             << ",\"petBestStreak\":" << bestPetStreak
             << ",\"petDayPages\":" << pet.state().day_pages

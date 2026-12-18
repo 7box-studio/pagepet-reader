@@ -195,7 +195,9 @@ def test_pet_calendar(binary):
                 return state
 
             key("down")
-            assert key("ok")[0]["screen"] == "companion"
+            state, _ = key("ok")
+            assert state["screen"] == "companion"
+            assert (state["petUnlocked"], state["petNextReward"]) == (0, 1)  # Lantern, even without a clock.
             state, no_clock = key("ok")
             assert state["screen"] == "calendar" and state["petStreak"] == 0
             assert key("up")[1] == no_clock
@@ -317,7 +319,7 @@ def test_pet_calendar(binary):
 def test_accessory_unlocks(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-unlocks-") as folder:
         card = Path(folder)
-        (card / "book.txt").write_text("A dragon found another book.\n" * 4000, encoding="utf-8")
+        (card / "book.txt").write_text("A dragon found another book.\n" * 6000, encoding="utf-8")
         backend = Backend(binary, card)
         try:
             backend.ready()
@@ -359,7 +361,8 @@ def test_accessory_unlocks(binary):
             key("clock 2028-02-27T12:00")
             key("ok", "library")
             key("ok", "reading")
-            read_pages(5)
+            state = read_pages(5)
+            assert (state["petUnlocked"], state["petNextReward"]) == (1, 4)  # Cap before pocket book.
             key("clock 2028-02-28T12:00")
             assert read_pages(5)["petBestStreak"] == 2
             scarf_id, satchel_id, crown_id = 9, 10, 11
@@ -377,11 +380,13 @@ def test_accessory_unlocks(binary):
             assert scarf["petOutfit"] == 1 << scarf_id
             resume()
 
-            assert read_pages(19)["petPages"] == 34
+            state = read_pages(19)
+            assert (state["petPages"], state["petNextReward"]) == (34, satchel_id)
             visit_wardrobe(satchel_id)
             assert key("ok", "accessories")[0]["petOutfit"] == 1 << scarf_id
             resume(from_preview=True)
-            assert read_pages(1)["petPages"] == 35
+            state = read_pages(1)
+            assert (state["petPages"], state["petNextReward"]) == (35, 3)
             visit_wardrobe(satchel_id)
             current_outfit = (1 << scarf_id) | (1 << satchel_id)
             assert key("ok", "companion")[0]["petOutfit"] == current_outfit
@@ -399,9 +404,15 @@ def test_accessory_unlocks(binary):
             equipped, outfit = key("ok", "companion")
             current_outfit |= (1 << crown_id) | (1 << 3)
             assert equipped["petOutfit"] == current_outfit
+            assert (equipped["petUnlocked"], equipped["petNextReward"]) == (8, 6)
             save_png(outfit, Path("/tmp/pagepet-wardrobe-unlocked.png"))
             restored, _ = key("restart", "home")
             assert restored["petOutfit"] == current_outfit and restored["petBestStreak"] == 3
+            assert (restored["petUnlocked"], restored["petNextReward"]) == (8, 6)
+            key("back", "reading")
+            assert read_pages(84)["petNextReward"] == 8
+            state = read_pages(1)
+            assert (state["petPages"], state["petUnlocked"], state["petNextReward"]) == (150, 11, 0)
         finally:
             backend.close()
 

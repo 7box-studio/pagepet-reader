@@ -91,6 +91,8 @@ The calendar shows the best streak alongside the current one. The record is save
 
 If the calendar asks for the date, open **Clock**. Use Up/Down to change a field and Confirm to move to the next field and save. Set the X3 clock to local time. Reading still earns XP and page-based rewards when the clock is unavailable.
 
+The Accessories row shows how many of the 11 items you have unlocked. It previews the next reward for total pages read, starting with the lantern at five pages. After the last page reward, it shows any remaining streak or level requirement.
+
 Open **PagePet → Accessories** to preview items and see progress toward each locked reward. The book satchel unlocks at 35 credited pages, the reader’s crown at level 3, and the striped scarf after meeting the daily goal three days in a row. The scarf stays available once your best streak reaches three days. Wear one item in each slot and confirm an equipped item to remove it. PagePet progress, calendar marks and the outfit are stored on the microSD card.
 
 ## Build
