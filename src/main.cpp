@@ -24,6 +24,9 @@
 #include "ReaderChrome.h"
 #include "LibraryBrowser.h"
 #include "PetCalendar.h"
+#include "PetProgress.h"
+#include "FinishedShelf.h"
+#include "ReadingNook.h"
 
 namespace {
 namespace ui = freeink::ui;
@@ -69,7 +72,13 @@ freeink::Rtc petRtc;
 constexpr size_t PET_BASE_BYTES = companion::CompanionEngine::kRecordSize;
 constexpr size_t PET_LEGACY_JOURNAL_BYTES = PET_BASE_BYTES + 4 * sizeof(uint32_t);
 constexpr size_t PET_GOAL_JOURNAL_BYTES = PET_BASE_BYTES + 6 * sizeof(uint32_t);
-constexpr size_t PET_BYTES = PET_BASE_BYTES + 7 * sizeof(uint32_t);
+constexpr size_t PET_OUTFIT_BYTES = PET_BASE_BYTES + 7 * sizeof(uint32_t);
+constexpr size_t PET_BYTES = PET_BASE_BYTES + 14 * sizeof(uint32_t);
+petProgress::Bookmark bookmark;
+uint32_t seenAccessories = 0;
+uint32_t lastBookPath = 0, lastBookFingerprint = 0;
+uint32_t shelfFirst = 0, shelfCount = 0;
+bool shelfConfirm = false;
 uint64_t petHistory = 0;
 unsigned bestPetStreak = 0;
 uint32_t equippedAccessories = 0;
@@ -152,6 +161,8 @@ bool accessoryAvailable(size_t id) {
 struct WardrobeProgress {
   unsigned unlocked = 0;
   size_t next = NoAccessory;
+  size_t fresh = NoAccessory;
+  uint32_t available = 0;
 };
 
 WardrobeProgress wardrobeProgress() {
@@ -161,6 +172,8 @@ WardrobeProgress wardrobeProgress() {
   for (size_t i = 1; i < accessoryCount; ++i) {
     if (accessoryAvailable(i)) {
       ++result.unlocked;
+      result.available |= accessoryBit(i);
+      if (!result.fresh && !(seenAccessories & accessoryBit(i))) result.fresh = i;
       continue;
     }
     const auto& item = accessories[i];
@@ -187,7 +200,7 @@ uint32_t outfitWith(size_t id, bool removeWorn = false) {
 
 enum class Screen : uint8_t {
   Home, Library, Reading, ReadingSettings, ReadingMenu, Contents, Note, Companion, Calendar,
-  Accessories, PetClock, PetGoal, Settings, Language, Error
+  Accessories, Shelf, PetClock, PetGoal, Settings, Language, Error
 };
 Screen screen = Screen::Home;
 bool cardReady = false;
@@ -286,6 +299,13 @@ void drawChrome(Screen view) {
                                    ? strings::Text::PetAccessoryRemove : strings::Text::PetAccessoryWear);
       }
     }
+  } else if (view == Screen::Shelf) {
+    const bool canAdd = saved.path[0] && lastBookPath == bookIdFor(saved.path);
+    hints = {uiText(shelfConfirm ? strings::Text::HintBack : strings::Text::Companion),
+             canAdd ? uiText(shelfConfirm ? strings::Text::ShelfAdd : strings::Text::HintChoose) : "",
+             !shelfConfirm && shelfFirst ? uiText(strings::Text::HintPrevious) : "",
+             !shelfConfirm && shelfFirst + finishedShelf::rows < shelfCount ? uiText(strings::Text::HintNext) : "",
+             !shelfConfirm && shelfFirst > 0, !shelfConfirm && shelfFirst + finishedShelf::rows < shelfCount};
   } else if (view == Screen::Calendar) {
     const char* select = calendarCurrentMonth >= 0 ? uiText(strings::Text::HintChoose) : "";
     hints = {uiText(strings::Text::Companion), uiText(strings::Text::HintOpen), select, select,
@@ -537,9 +557,9 @@ bool readPet(const char* path) {
   if (!file) return false;
   const size_t size = file.size();
   if ((size != PET_BASE_BYTES && size != PET_LEGACY_JOURNAL_BYTES &&
-       size != PET_GOAL_JOURNAL_BYTES && size != PET_BYTES) ||
+       size != PET_GOAL_JOURNAL_BYTES && size != PET_OUTFIT_BYTES && size != PET_BYTES) ||
       file.read(bytes, size) != static_cast<int32_t>(size)) return false;
-  uint32_t journal[6]{};
+  uint32_t journal[13]{};
   DailyGoal storedGoal;
   if (size != PET_BASE_BYTES) {
     const size_t payload = size - sizeof(uint32_t);
@@ -553,6 +573,7 @@ bool readPet(const char* path) {
           storedGoal.after < 1 || storedGoal.after > MAX_DAILY_GOAL) return false;
     }
   }
+  if (journal[8] > petProgress::bookmarkCost) return false;
   if (!pet.decode(bytes, PET_BASE_BYTES)) return false;
   petHistory = static_cast<uint64_t>(journal[1]) << 32 | journal[0];
   if (size == PET_BASE_BYTES && pet.state().last_qualified_day >= 0 && pet.state().streak_days) {
@@ -563,14 +584,28 @@ bool readPet(const char* path) {
   equippedAccessories = journal[2] & ACCESSORY_MASK_FLAG ? journal[2] & ACCESSORY_BITS
                        : journal[2] < accessoryCount ? accessoryBit(journal[2]) : 0;
   dailyGoal = storedGoal;
-  const unsigned recordedBest = size == PET_BYTES ? journal[5] : petCalendar::longestStreak(petHistory);
+  const unsigned recordedBest = size >= PET_OUTFIT_BYTES ? journal[5] : petCalendar::longestStreak(petHistory);
   bestPetStreak = recordedBest > pet.state().streak_days ? recordedBest : pet.state().streak_days;
+  bookmark.history = static_cast<uint64_t>(journal[7]) << 32 | journal[6];
+  bookmark.charge = journal[8];
+  // Avoid replaying the entire wardrobe as new when upgrading an old card.
+  seenAccessories = size == PET_BYTES ? journal[9] & ACCESSORY_BITS : wardrobeProgress().available;
+  lastBookPath = journal[10];
+  lastBookFingerprint = journal[11];
+  shelfCount = journal[12];
   petJournalDirty = false;
   return true;
 }
 
 void loadPet() {
-  if (!readPet(PET_PATH)) readPet("/.pagepet/pet.dat.bak");
+  if (readPet(PET_PATH) || readPet("/.pagepet/pet.dat.bak")) return;
+  // A different/empty card must not inherit the previous card's progress.
+  pet.setState({});
+  petHistory = bestPetStreak = equippedAccessories = seenAccessories = 0;
+  lastBookPath = lastBookFingerprint = shelfCount = 0;
+  dailyGoal = {};
+  bookmark = {};
+  petJournalDirty = false;
 }
 
 bool savePet() {
@@ -583,7 +618,10 @@ bool savePet() {
                               ? firstAccessory : ACCESSORY_MASK_FLAG | equippedAccessories;
   const uint32_t journal[] = {static_cast<uint32_t>(petHistory), static_cast<uint32_t>(petHistory >> 32),
                               outfit, (static_cast<uint32_t>(dailyGoal.after) << 16) | dailyGoal.before,
-                              dailyGoal.startsOn, bestPetStreak};
+                              dailyGoal.startsOn, bestPetStreak, static_cast<uint32_t>(bookmark.history),
+                              static_cast<uint32_t>(bookmark.history >> 32), bookmark.charge,
+                              seenAccessories, lastBookPath, lastBookFingerprint, shelfCount};
+  static_assert(PET_BASE_BYTES + sizeof(journal) + sizeof(uint32_t) == PET_BYTES);
   memcpy(bytes + PET_BASE_BYTES, journal, sizeof(journal));
   const uint32_t crc = checksum(bytes, PET_BYTES - sizeof(uint32_t));
   memcpy(bytes + PET_BYTES - sizeof(crc), &crc, sizeof(crc));
@@ -613,13 +651,12 @@ void petRenderedPage() {
     event.weekday = petCalendar::weekday(event.local_day);
   }
   const int32_t previousDay = pet.state().last_qualified_day;
-  pet.onPageTurn(event, dailyGoal.forDay(event.local_day));
+  if (bookmark.credit(pet, event, dailyGoal.forDay(event.local_day))) petJournalDirty = true;
   if (pet.state().last_qualified_day > previousDay) {
     petHistory = petCalendar::recordDay(petHistory, previousDay, pet.state().last_qualified_day);
     if (pet.state().streak_days > bestPetStreak) bestPetStreak = pet.state().streak_days;
-    petJournalDirty = true;
-  }
-  if (petJournalDirty || pet.flushDue(event.monotonic_ms)) savePet();
+    savePet();
+  } else if (pet.flushDue(event.monotonic_ms)) savePet();
 }
 
 bool mountCard() {
@@ -675,6 +712,12 @@ void openBook(const char* path) {
   // Keep the previous book's position before replacing the Continue record.
   if (switching && previous.path[0]) archivePosition(previous);
   petRenderedPage();
+  const uint32_t pathId = bookIdFor(absolute);
+  if (lastBookPath != pathId || lastBookFingerprint != reader.fingerprint()) {
+    lastBookPath = pathId;
+    lastBookFingerprint = reader.fingerprint();
+    petJournalDirty = true;  // Persist on close/sleep with the existing journal.
+  }
   saveState(true);
 }
 
@@ -942,13 +985,19 @@ void drawDragonAccessory(ui::DisplayTarget& target, int16_t x, int16_t y, const 
                 ui::BitmapMode::Center);
 }
 
-void drawDragon(ui::DisplayTarget& target, int16_t y, uint32_t outfit) {
+void drawDragon(ui::DisplayTarget& target, int16_t y, uint32_t outfit,
+                petProgress::Reaction reaction = petProgress::Reaction::Idle) {
   const int16_t x = (target.logicalWidth() - dragon_art::kWidth) / 2;
   // The bitmap and every piece of clothing share the dragon's coordinates.
   target.bitmap({x, y, dragon_art::kWidth, dragon_art::kHeight},
                 {dragon_art::kBitmap, dragon_art::kWidth, dragon_art::kHeight,
                  ui::BitmapFormat::Mask1, true}, ui::BitmapMode::Center);
   using namespace dragon_art;
+  if (reaction == petProgress::Reaction::Happy) readingNook::celebrate(target, x, y);
+  if (reaction == petProgress::Reaction::Reading) {
+    if (!(outfit & accessoryBit(PocketBook))) drawDragonAccessory(target, x - 99, y + 49, pocketBook);
+    readingNook::stamp(target, x + 46, y + 121, readingNook::spark, 2);
+  }
   if (outfit & accessoryBit(ReadingCap)) drawDragonAccessory(target, x, y, readingCap);
   if (outfit & accessoryBit(TopHat)) drawDragonAccessory(target, x, y, topHat);
   if (outfit & accessoryBit(ReaderCrown)) drawDragonAccessory(target, x, y, crown);
@@ -962,16 +1011,89 @@ void drawDragon(ui::DisplayTarget& target, int16_t y, uint32_t outfit) {
   if (outfit & accessoryBit(BookSatchel)) drawDragonAccessory(target, x, y, bookSatchel);
 }
 
+void drawShelf(finishedShelf::Result result = finishedShelf::Result::Ready) {
+  using namespace finishedShelf;
+  using strings::Text;
+  screen = Screen::Shelf;
+  display.clearScreen();
+  auto target = canvas();
+  screenTitle(target, uiText(Text::Shelf));
+  const bool canAdd = saved.path[0] && lastBookPath == bookIdFor(saved.path);
+  const char* name = strrchr(saved.path, '/');
+  if (shelfConfirm) {
+    label(target, 40, 166, 448, uiText(Text::ShelfPrompt));
+    ui::TextStyle wrap{};
+    wrap.maxLines = 5;
+    target.text({40, 230, 448, 190}, name ? name + 1 : saved.path, wrap);
+    focusRow(target, 456, 60);
+    label(target, 48, 470, 430, uiText(Text::ShelfAdd));
+  } else {
+    FsFile file = card.open(finishedShelf::path, O_RDONLY);
+    if ((!file && (!card.exists("/.pagepet") || card.exists(finishedShelf::path))) ||
+        (file && file.size() > UINT32_MAX)) result = Result::Error;
+    if (result != Result::Error) {
+      const uint32_t count = file ? file.size() / sizeof(Entry) : 0;
+      if (shelfFirst >= count) shelfFirst = 0;
+      Entry entry{};
+      for (unsigned i = 0; i < rows && shelfFirst + i < count; ++i) {
+        const auto number = count - shelfFirst - i;
+        if (!file.seekSet((number - 1) * sizeof(Entry)) || !readNext(file, entry)) {
+          result = Result::Error;
+          break;
+        }
+        char index[16];
+        snprintf(index, sizeof(index), "%lu", static_cast<unsigned long>(number));
+        smallLabel(target, 32, 292 + 56 * i, 64, index, ui::TextAlign::Right);
+        ui::TextStyle title{};
+        title.maxLines = 2;
+        target.setFont(ui::kReaderSmallFont);
+        target.text({112, static_cast<int16_t>(280 + 56 * i), 382, 48}, entry.name, title);
+        target.setFont(ui::kReaderFont);
+      }
+      if (result != Result::Error && shelfCount != count) {
+        shelfCount = count;
+        petJournalDirty = true;
+        savePet();
+      }
+      if (!count) smallLabel(target, 40, 300, 448, uiText(Text::ShelfEmpty));
+    }
+    if (canAdd) {
+      focusRow(target, 102, 92);
+      label(target, 48, 114, 430, uiText(Text::ShelfReady));
+      smallLabel(target, 48, 152, 430, name ? name + 1 : saved.path);
+    } else smallLabel(target, 40, 140, 448, uiText(Text::ShelfNeedBook));
+    if (result != Result::Ready)
+      smallLabel(target, 40, 216, 448, uiText(result == Result::Added ? Text::ShelfAdded :
+                 result == Result::Exists ? Text::ShelfExists : Text::ShelfError));
+    if (shelfCount) {
+      char range[48];
+      snprintf(range, sizeof(range), "%lu-%lu / %lu", static_cast<unsigned long>(shelfFirst + 1),
+               static_cast<unsigned long>(std::min(shelfFirst + rows, shelfCount)),
+               static_cast<unsigned long>(shelfCount));
+      smallLabel(target, 40, 652, 448, range, ui::TextAlign::Center);
+    }
+    const auto pages = pet.state().valid_pages;
+    const auto next = pages < readingNook::shelfPages && !shelfCount ? Text::NookShelf :
+                      pages < readingNook::lampPages ? Text::NookLamp :
+                      pages < readingNook::chairPages ? Text::NookChair : Text::NookDone;
+    smallLabel(target, 40, 704, 448, uiText(next), ui::TextAlign::Center);
+  }
+  drawChrome(screen);
+  display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
 void drawCompanion() {
   screen = Screen::Companion;
   display.clearScreen();
   auto target = canvas();
   label(target, 24, 24, 740, uiText(strings::Text::Companion));
-  drawDragon(target, 70, equippedAccessories);
+
   const int contentWidth = target.logicalWidth() - 48;
   char progress[64];
   petCalendar::Date date;
   const int32_t today = petDay(date);
+  readingNook::draw(target, pet.state().valid_pages, shelfCount);
+  drawDragon(target, 70, equippedAccessories, petProgress::reaction(pet.state(), today));
   if (today >= 0) {
     const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
     const unsigned goal = dailyGoal.forDay(today);
@@ -1001,7 +1123,11 @@ void drawCompanion() {
   snprintf(progress, sizeof(progress), uiText(strings::Text::PetUnlockedCount),
            wardrobe.unlocked, static_cast<unsigned>(accessoryCount - 1));
   smallLabel(target, 288, 605, 190, progress, ui::TextAlign::Right);
-  if (wardrobe.next != NoAccessory) {
+  if (wardrobe.fresh) {
+    snprintf(progress, sizeof(progress), uiText(strings::Text::PetNewReward),
+             uiText(accessories[wardrobe.fresh].name));
+    smallLabel(target, 48, 640, 430, progress);
+  } else if (wardrobe.next != NoAccessory) {
     const auto& item = accessories[wardrobe.next];
     snprintf(progress, sizeof(progress), uiText(strings::Text::PetNextReward), uiText(item.name));
     smallLabel(target, 48, 640, 262, progress);
@@ -1014,14 +1140,14 @@ void drawCompanion() {
   } else {
     smallLabel(target, 48, 640, 430, uiText(strings::Text::PetWardrobeComplete));
   }
+  if (petSelection == 2) focusRow(target, 686, 54);
+  label(target, 48, 697, 430, uiText(strings::Text::Shelf));
   drawChrome(Screen::Companion);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
 
 unsigned activeStreak(int32_t today) {
-  const auto& state = pet.state();
-  return today >= 0 && state.last_qualified_day >= 0 && today >= state.last_qualified_day &&
-                 today - state.last_qualified_day <= 1 ? state.streak_days : 0;
+  return bookmark.active(pet.state(), today);
 }
 
 void drawCalendar() {
@@ -1046,7 +1172,7 @@ void drawCalendar() {
     const int displayedMonth = currentMonth ? calendarCurrentMonth : calendarPastMonth;
     const auto month = petCalendar::monthStart(displayedMonth);
     const int32_t firstDay = petCalendar::civilDay(month);
-    const int32_t oldestDay = petCalendar::oldestCompletedDay(petHistory, pet.state().last_qualified_day);
+    const int32_t oldestDay = petCalendar::oldestCompletedDay(petHistory | bookmark.history, pet.state().last_qualified_day);
     calendarHasPrevious = displayedMonth > 0 && oldestDay >= 0 && oldestDay < firstDay;
     snprintf(text, sizeof(text), "%02u.%04u", month.month, month.year);
     label(target, 40, 106, 448, text, ui::TextAlign::Center);
@@ -1062,6 +1188,8 @@ void drawCalendar() {
       const int16_t x = 34 + (index % 7) * 66;
       const int16_t y = 210 + (index / 7) * 52;
       const bool done = petCalendar::completed(petHistory, pet.state().last_qualified_day, firstDay + day - 1);
+      if (petCalendar::completed(bookmark.history, pet.state().last_qualified_day, firstDay + day - 1))
+        target.stroke({static_cast<int16_t>(x + 11), static_cast<int16_t>(y + 3), 42, 40}, ink, 2, 18);
       if (currentMonth && day == date.day) target.stroke({x, y, 64, 46}, ink, 1);
       if (done) target.fill({static_cast<int16_t>(x + 11), static_cast<int16_t>(y + 3), 42, 40}, ink, 18);
       ui::TextStyle number{};
@@ -1074,7 +1202,11 @@ void drawCalendar() {
     smallLabel(target, 40, 541, 224, text);
     snprintf(text, sizeof(text), uiText(strings::Text::PetBestStreak), bestPetStreak);
     smallLabel(target, 272, 541, 216, text);
-    smallLabel(target, 40, 613, 448, uiText(strings::Text::PetCalendarLegend));
+    smallLabel(target, 40, 613, 448, uiText(bookmark.history ? strings::Text::PetProtectedLegend :
+                                             strings::Text::PetCalendarLegend));
+    snprintf(text, sizeof(text), uiText(bookmark.ready() ? strings::Text::PetBookmarkReady :
+             strings::Text::PetBookmark), bookmark.charge, petProgress::bookmarkCost);
+    smallLabel(target, 272, 580, 222, text);
     if (currentMonth) {
       const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
       const unsigned goal = dailyGoal.forDay(today);
@@ -1084,6 +1216,8 @@ void drawCalendar() {
         snprintf(text, sizeof(text), uiText(strings::Text::PetGoalTomorrow),
                  static_cast<unsigned>(dailyGoal.forDay(today + 1)));
         smallLabel(target, 40, 646, 448, text);
+      } else {
+        smallLabel(target, 40, 646, 448, uiText(strings::Text::PetBookmarkHelp));
       }
     }
   }
@@ -1139,7 +1273,9 @@ void drawAccessories(bool saveFailed = false) {
     label(target, 48, y + 10, 430, uiText(accessories[i].name));
     if ((i == NoAccessory && !equippedAccessories) || (equippedAccessories & accessoryBit(i))) {
       smallLabel(target, 48, y + 48, 430, uiText(strings::Text::PetAccessoryEquipped));
-    } else if (!accessoryAvailable(i)) {
+    } else if (accessoryAvailable(i)) {
+      if (!(seenAccessories & accessoryBit(i))) smallLabel(target, 48, y + 48, 430, uiText(strings::Text::PetNew));
+    } else {
       const auto& item = accessories[i];
       const auto format = item.metric == AccessoryMetric::BestStreak ? strings::Text::PetAccessoryStreakProgress :
                           item.metric == AccessoryMetric::Level ? strings::Text::PetAccessoryLevelProgress :
@@ -1442,17 +1578,43 @@ void loop() {
   } else if (screen == Screen::Companion) {
     if (input.wasReleased(InputManager::BTN_BACK)) drawHome();
     else if (previousReleased() || nextReleased()) {
-      petSelection = 1 - petSelection;
+      petSelection = (petSelection + (nextReleased() ? 1 : 2)) % 3;
       drawCompanion();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
       if (petSelection == 0) {
         calendarGoalSelected = false;
         calendarPastMonth = -1;
         drawCalendar();
-      } else {
-        accessorySelection = firstWornAccessory();
+      } else if (petSelection == 1) {
+        const auto wardrobe = wardrobeProgress();
+        accessorySelection = wardrobe.fresh ? wardrobe.fresh : firstWornAccessory();
         drawAccessories();
+      } else {
+        shelfFirst = 0;
+        shelfConfirm = false;
+        drawShelf();
       }
+    }
+  } else if (screen == Screen::Shelf) {
+    if (input.wasReleased(InputManager::BTN_BACK)) {
+      if (shelfConfirm) { shelfConfirm = false; drawShelf(); }
+      else drawCompanion();
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM) &&
+               saved.path[0] && lastBookPath == bookIdFor(saved.path)) {
+      if (shelfConfirm) {
+        shelfConfirm = false;
+        shelfFirst = 0;
+        drawShelf(finishedShelf::add(card, lastBookFingerprint, saved.path));
+      } else {
+        shelfConfirm = true;
+        drawShelf();
+      }
+    } else if (!shelfConfirm && nextReleased() && shelfFirst + finishedShelf::rows < shelfCount) {
+      shelfFirst += finishedShelf::rows;
+      drawShelf();
+    } else if (!shelfConfirm && previousReleased() && shelfFirst) {
+      shelfFirst -= finishedShelf::rows;
+      drawShelf();
     }
   } else if (screen == Screen::Calendar) {
     if (input.wasReleased(InputManager::BTN_BACK)) drawCompanion();
@@ -1504,7 +1666,17 @@ void loop() {
       }
     }
   } else if (screen == Screen::Accessories) {
-    if (input.wasReleased(InputManager::BTN_BACK)) drawCompanion();
+    // A reward counts as seen only after its preview was actually displayed.
+    if ((previousReleased() || nextReleased() || input.wasReleased(InputManager::BTN_BACK) ||
+         input.wasReleased(InputManager::BTN_CONFIRM)) && accessoryAvailable(accessorySelection) &&
+        accessorySelection && !(seenAccessories & accessoryBit(accessorySelection))) {
+      seenAccessories |= accessoryBit(accessorySelection);
+      petJournalDirty = true;
+    }
+    if (input.wasReleased(InputManager::BTN_BACK)) {
+      savePet();
+      drawCompanion();
+    }
     else if (previousReleased() || nextReleased()) {
       accessorySelection = nextReleased() ? (accessorySelection + 1) % accessoryCount
                                           : (accessorySelection + accessoryCount - 1) % accessoryCount;

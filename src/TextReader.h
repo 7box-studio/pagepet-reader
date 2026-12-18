@@ -46,6 +46,7 @@ class TextReader {
   bool isEpub() const { return epub_; }
   uint32_t spine() const { return spine_; }
   uint32_t spineCount() const { return epub_ ? catalog_.spineCount() : 1; }
+  uint32_t fingerprint() const { return fingerprint_; }
   uint32_t progressPage() const { return progressPage_; }
   freeink::book::BookStatus status() const { return status_; }
   const char* path() const { return path_; }
@@ -87,6 +88,7 @@ class TextReader {
   char path_[128]{};
   char cacheName_[32]{};
   uint32_t generation_ = 0;
+  uint32_t fingerprint_ = 0;
   uint32_t page_ = 0;
   uint32_t spine_ = 0;
   uint32_t character_ = 0;

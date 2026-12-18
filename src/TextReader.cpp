@@ -91,9 +91,8 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
   layout_.baseSizePx = textSize_ == TextSize::Small ? 18 : 22;
   layout_.font = &fonts_;
 
-  uint32_t fingerprint = 0;
   const uint32_t fingerprintStart = millis();
-  status_ = bookFingerprint(source_, epub_, &fingerprint);
+  status_ = bookFingerprint(source_, epub_, &fingerprint_);
   if (status_ != BookStatus::Ok) { close(); return false; }
   if (epub_) {
     if (!prepareCatalog(display)) { close(); return false; }
@@ -105,7 +104,7 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
                   static_cast<unsigned long>(source_.size()));
   }
   const uint32_t fontFingerprint = 0x50455402u + static_cast<uint32_t>(typeface);
-  generation_ = layoutGenerationHash(layout_, fontFingerprint ^ fingerprint);
+  generation_ = layoutGenerationHash(layout_, fontFingerprint ^ fingerprint_);
   const uint32_t firstSpine = savedSpine < spineCount() ? savedSpine : 0;
   if (!openChapter(display, firstSpine, firstSpine == savedSpine ? savedChar : 0)) {
     close();

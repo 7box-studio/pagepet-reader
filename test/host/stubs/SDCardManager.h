@@ -32,7 +32,7 @@ class FsFile {
       std::sort(children_.begin(), children_.end());
       return;
     }
-    const bool truncate = flags & O_TRUNC;
+    const bool truncate = (flags & O_TRUNC) || ((flags & O_CREAT) && !std::filesystem::exists(path));
     const bool writable = flags & (O_WRONLY | O_RDWR);
     file_.reset(fopen(path.c_str(), truncate ? "wb+" : writable ? "rb+" : "rb"));
     source_ = path.extension() == ".epub" || path.extension() == ".EPUB" || path.extension() == ".txt";

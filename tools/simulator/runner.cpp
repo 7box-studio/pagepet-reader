@@ -37,6 +37,7 @@ const char* screenName() {
     case Screen::Settings: return "device-settings";
     case Screen::Language: return "language";
     case Screen::Companion: return "companion";
+    case Screen::Shelf: return "shelf";
     case Screen::Calendar: return "calendar";
     case Screen::Accessories: return "accessories";
     case Screen::PetClock: return "pet-clock";
@@ -91,6 +92,14 @@ void emitFrame() {
             << ",\"typeface\":" << static_cast<unsigned>(typeface)
             << ",\"progressPage\":" << reader.progressPage()
             << ",\"petPages\":" << pet.state().valid_pages
+            << ",\"petXP\":" << pet.state().total_xp
+            << ",\"petBookmark\":" << bookmark.charge
+            << ",\"petProtected\":" << jsonString(std::to_string(bookmark.history).c_str())
+            << ",\"petFresh\":" << wardrobe.fresh
+            << ",\"petPreview\":" << accessorySelection
+            << ",\"petBooks\":" << shelfCount
+            << ",\"shelfFirst\":" << shelfFirst
+            << ",\"shelfConfirm\":" << shelfConfirm
             << ",\"petAccessory\":" << firstWornAccessory()
             << ",\"petOutfit\":" << equippedAccessories
             << ",\"petUnlocked\":" << wardrobe.unlocked

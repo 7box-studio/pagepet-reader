@@ -38,7 +38,7 @@ The measurement procedure for future hardware runs is in the [X3 benchmark check
 <p align="center">
   <img src="docs/screenshots/dragon-outfit-en.png" alt="Pixel dragon wearing a crown, glasses and scarf and holding a satchel" width="190">
   <img src="docs/screenshots/wardrobe-rewards-en.png" alt="Scarf preview with progress toward three accessory rewards" width="190">
-  <img src="docs/screenshots/pagepet-calendar-en.png" alt="Reading calendar with two completed days and a two-day streak" width="190">
+  <img src="docs/screenshots/pagepet-calendar-en.png" alt="Calendar with a protected leap day marked by a ring" width="190">
 </p>
 
 ### Reading
@@ -65,7 +65,7 @@ Screenshots show the actual 528×792 framebuffer from the desktop simulator with
 | Reading | Side buttons or front Left/Right: previous/next page. Confirm opens the reading menu when the book has contents, multiple EPUB sections, or footnotes on the page. Otherwise it opens text settings. Back: return to the book's folder with that book selected. The bottom boxes name each front button's action. |
 | Reading menu | Up/Down selects a footnote, Contents, or text settings. Confirm opens the selection. In a footnote, the page buttons turn pages and Back returns to the source page. |
 | Contents | Up/Down selects a chapter or section. Confirm jumps to it and saves the new position. Back returns to the book at the current position. |
-| PagePet | View today's progress and open the calendar or accessories. Back returns Home. |
+| PagePet | View today's progress, calendar, accessories and finished books. Back returns Home. |
 | Error | Confirm: retry the failed book or page. Back: return Home. |
 | Any screen | Power button: sleep. |
 
@@ -83,17 +83,29 @@ The small-memory profile uses a 112 KiB temporary build buffer, a catalog capped
 
 ## PagePet
 
-Open **PagePet → Reading calendar** to see this month. The default goal is five credited forward page turns. Select **Daily goal** to choose from 1 to 50 pages. The change is saved on the microSD card and takes effect on the next local day. PagePet credits a turn after spending 15 seconds to 5 minutes on the preceding page. The current streak includes consecutive completed days and stays active through the following day while it is still possible to reach its goal.
+Open **PagePet → Reading calendar** to see this month. The default goal is five credited forward page turns. Select **Daily goal** to choose from 1 to 50 pages. The change is saved on the microSD card and takes effect on the next local day. PagePet credits a turn after spending 15 seconds to 5 minutes on the preceding page. Each completed goal counts as one day in the streak. You have until the end of the next day to continue it.
 
 Use the side buttons to browse back to the earliest month with a saved goal completion and forward to the current month. The calendar keeps completion marks in a 64-day window ending on the most recent completed day. Use the front Left/Right buttons to select Clock or Daily goal.
 
-The calendar shows the best streak alongside the current one. The record is saved on the microSD card and survives missed days and restarts.
+Meet seven daily goals to earn one **bookmark**. You can hold one at a time. If you miss a day and meet the next day’s goal, the bookmark is used automatically. A ring marks the protected gap. It preserves the streak without adding a day, pages or XP. Two missed days in a row reset the streak and leave the bookmark available. The best streak stays on the card.
 
 If the calendar asks for the date, open **Clock**. Use Up/Down to change a field and Confirm to move to the next field and save. Set the X3 clock to local time. Reading still earns XP and page-based rewards when the clock is unavailable.
 
-The Accessories row shows how many of the 11 items you have unlocked. It previews the next reward for total pages read, starting with the lantern at five pages. After the last page reward, it shows any remaining streak or level requirement.
+The dragon reads after the first credited page and smiles when the daily goal is met. The artwork updates only when PagePet is drawn. There are no in-book notifications or background screen refreshes.
+
+New items appear in the Accessories row. Confirm opens a preview, a second Confirm equips the item, and Back keeps the previous outfit. After you preview the new items, the row shows how many of the 11 items you have unlocked. It previews the next reward for total pages read, starting with the lantern at five pages. After the last page reward, it shows any remaining streak or level requirement.
 
 Open **PagePet → Accessories** to preview items and see progress toward each locked reward. The book satchel unlocks at 35 credited pages, the reader’s crown at level 3, and the striped scarf after meeting the daily goal three days in a row. The scarf stays available once your best streak reaches three days. Wear one item in each slot and confirm an equipped item to remove it. PagePet progress, calendar marks and the outfit are stored on the microSD card.
+
+### Reading nook
+
+A bookshelf with a plant appears at 150 credited pages, a floor lamp at 300 and an armchair at 500. Earlier reading counts. You can also unlock the shelf early by adding your first finished book.
+
+In **PagePet → Finished books**, select the last book you opened and confirm to add it. Back cancels. Use the side buttons to browse six entries at a time. The illustration shows up to seven spines and the full list stays on the card. Contents jumps and footnotes never add books. A content fingerprint identifies duplicate copies. You can add a changed edition separately.
+
+<img src="docs/screenshots/finished-books-en.png" alt="Five books on the finished shelf" width="220">
+
+The microSD card’s `.pagepet` folder holds the companion journal `pet.dat` (94 bytes) and `shelf.dat` (136 bytes per book including its filename). Earlier saves load automatically. Existing accessories start as seen and bookmark progress starts at zero. Back up the folder before downgrading because older firmware cannot read the new journal.
 
 ## Build
 

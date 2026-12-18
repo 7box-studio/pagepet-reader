@@ -70,6 +70,13 @@ Set local time from PagePet → Reading calendar → Clock. Read four credited p
 
 Set the daily goal to three pages and restart. Check that the current day still uses its original goal and that the calendar applies the new goal at the next local midnight.
 
+## PagePet on X3
+
+- Compare ordinary cached turns before and after the update on the same book. Check the single refresh per turn, heap and largest free block. Leave the dragon visible for five minutes and check that it never refreshes on a timer.
+- Check idle, reading and happy poses with both glasses and all four accessory slots occupied. Try pages 149/150, 299/300 and 499/500. Look for ghosting after returning to the book.
+- Start with a copy of an old journal. Check the outfit, record and new reward preview after restart. Complete seven goals, skip one day, then meet the next goal. Check the ring and streak after sleep. Repeat with two missed days and an unset clock.
+- Time opening, paging and adding a book to a shelf of 1, 100 and 1,000 entries. Check for one entry after adding a copy twice. Interrupt an append on a disposable card, retry and verify the previous entries. Check that reading and position saving still work with a damaged shelf.
+
 ## EPUB decision
 
 Native EPUB reading is implemented experimentally using an SD-backed catalog and lazy chapter caches; no physical-device performance results are recorded yet. Compare it against TXT before considering it validated. Test compressed and stored chapters, first entry into an uncached chapter, backward chapter turns, empty front/trailing chapters, and a warm resume directly into a late chapter. Verify an unchanged warm cache causes no build refresh.

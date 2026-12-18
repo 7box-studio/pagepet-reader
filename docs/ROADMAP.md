@@ -42,16 +42,15 @@ Someone opens a book for a few minutes, reads a few pages and puts the reader aw
 
 A forward turn after 15 seconds to five minutes on a page earns XP and wardrobe progress. The daily goal defaults to five pages. A new goal of 1–50 pages takes effect the next day. The calendar keeps a 64-day window ending on the most recent completed day and stores the best streak separately.
 
-The wardrobe holds 11 items across four slots. PagePet shows the unlocked count and the next page reward. The lantern unlocks at five pages, the satchel at 35, the crown at level three and the scarf after three consecutive goals. The final page reward comes at 150 pages. That takes 30 days at five credited pages per day, or just six days at 25. Test whether watching the dragon’s reading nook grow is rewarding beyond that point.
+[PagePet](../README.md#pagepet) has two reading reactions and 11 items across four slots. New items open directly in preview. Seven completed goals earn a bookmark that bridges one missed day. The first pages after a broken streak no longer earn its expired bonus.
 
-### Order of work
+The reading nook keeps growing after the last page-based accessory at 150 pages. The shelf, lamp and chair appear at 150, 300 and 500 pages. Readers add finished books themselves, which works for short stories and books with endnotes after the last chapter.
 
-1. **Make the first reward easy to find.** Test the transition from four pages to the lantern. If readers miss the unlock, show the new item on their next visit to PagePet and let them preview it from Accessories. Confirm equips it and Back keeps the previous outfit. Test multiple unlocks in one session, sleep, restart and an unset clock. There should be no extra display refresh while reading.
-2. **Check streak consistency.** Compare the calendar, best streak, XP and scarf eligibility after a missed day. The engine currently uses the stored streak for bonus XP even when the calendar can show zero. Test the first page after a break, midnight, clock rollback, a goal change and backup recovery. A failed companion write must leave position saving available.
-3. **Let the dragon react to reading.** Try two still poses first. The dragon turns a page after the first credited turn and waves when the daily goal is met. Show the pose on entry to PagePet. Keep the reading reaction with an unset clock and welcome readers back after a break without reproach. Check the fit of all four accessory slots.
-4. **Prototype a reading nook.** Try three permanent details on the PagePet screen. A shelf at 150 pages, a lamp at 300 and a chair at 500 are trial thresholds. Derive the scene from lifetime pages so existing readers see earned details immediately. Check both X3 panels for overlap with the dragon, outfit and text. Avoid a timer or second framebuffer.
-5. **Test a bookmark for a missed day.** Use sample calendars to check whether readers want this help. In the prototype, hold one bookmark earned by reading. Mark a protected day separately without adding pages or XP. Test one and two missed days, a missing clock and a restart on the day of use. Decide how protection affects the record and scarf before changing the save format.
-6. **Connect the shelf to finished books.** First distinguish finishing a book from a contents jump. Test a short TXT, an EPUB with endnotes, reopening and file replacement. Keep the shelf tied to page totals until these cases can be distinguished reliably.
+### Next checks
+
+1. Compare memory and page-turn timing before and after the update on both X3 variants. Measure additions to a long shelf and test card removal and recovery using the [hardware checklist](X3-BENCHMARK.md).
+2. Check the eyes behind glasses, the book in the dragon’s paw and the calendar marks on the actual display. Compare starting to read, meeting the goal and returning after a break.
+3. Check whether earning a bookmark and adding a book manually make sense to readers. Keep the current thresholds until there is feedback and preserve earned items.
 
 ### How to evaluate the game
 
