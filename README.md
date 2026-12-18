@@ -77,6 +77,8 @@ EPUB uses the existing FreeInkBook streaming engine. First open creates a contai
 
 Reading positions store the chapter and character offset and survive changes to text size and typeface. Existing TXT saves are migrated automatically. Replacing an EPUB at the same path invalidates pages using its ZIP directory, including entry CRCs.
 
+On each TXT open, the reader scans the file in 1 KiB chunks to detect edits even when its name, size and timestamp stay the same. A matching cache skips layout. Ordinary turns read only the cached pages.
+
 The small-memory profile uses a 112 KiB temporary build buffer, a catalog capped at 64 KiB, and 32 + 20 KiB for the current chapter index and page. Builds also borrow the existing framebuffer; build and reading buffers do not coexist. PNG/JPEG images use a separate temporary 96 KiB budget only on illustrated pages; images exceeding available memory or using unsupported formats may be omitted. XML/image library allocations and system memory are additional to these arena budgets. Oversized catalogs or chapters fail through the retry/Home screen. DRM, embedded fonts, full browser CSS, and fixed-layout fidelity are not supported yet. The contents list uses the EPUB navigation document or NCX and reads up to eight rows at a time from the SD catalog. It opens near the current reading position and wraps long section titles. If a book has multiple sections and no table of contents, the reading menu offers a numbered section list. The running header shows the section and page within it. Superscript links can open notes in the same or a separate XHTML file. Sleep and restart resume the source page, and viewing notes does not advance PagePet.
 
 ## PagePet

@@ -5,5 +5,5 @@
 
 bool isEpubPath(const char* path);
 bool isBookPath(const char* path);
-// Hash only the CRC-bearing ZIP directory, never inflate book contents.
-freeink::book::BookStatus epubFingerprint(freeink::book::BookSource& source, uint32_t* out);
+// Hash the complete TXT or just the CRC-bearing ZIP directory for EPUB.
+freeink::book::BookStatus bookFingerprint(freeink::book::BookSource& source, bool epub, uint32_t* out);

@@ -91,15 +91,19 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
   layout_.baseSizePx = textSize_ == TextSize::Small ? 18 : 22;
   layout_.font = &fonts_;
 
-  uint32_t fingerprint = source_.revision();
+  uint32_t fingerprint = 0;
+  const uint32_t fingerprintStart = millis();
+  status_ = bookFingerprint(source_, epub_, &fingerprint);
+  if (status_ != BookStatus::Ok) { close(); return false; }
   if (epub_) {
-    status_ = epubFingerprint(source_, &fingerprint);
-    if (status_ != BookStatus::Ok || !prepareCatalog(display)) { close(); return false; }
+    if (!prepareCatalog(display)) { close(); return false; }
     layout_.stylesheet = catalog_.stylesheet();
     if (catalog_.metadata().language[0]) layout_.language = catalog_.metadata().language;
+  } else {
+    Serial.printf("[reader] TXT fingerprint=%lums bytes=%lu\n",
+                  static_cast<unsigned long>(millis() - fingerprintStart),
+                  static_cast<unsigned long>(source_.size()));
   }
-  // Include the container's CRC-bearing directory: replacing a book at the
-  // same path must invalidate chapter pages even if its byte size is unchanged.
   const uint32_t fontFingerprint = 0x50455402u + static_cast<uint32_t>(typeface);
   generation_ = layoutGenerationHash(layout_, fontFingerprint ^ fingerprint);
   const uint32_t firstSpine = savedSpine < spineCount() ? savedSpine : 0;

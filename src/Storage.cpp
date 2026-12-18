@@ -16,21 +16,16 @@ bool SdBookSource::open(SDCardManager& card, const char* path) {
   file_ = card.open(path, O_RDONLY);
   if (!file_) return false;
   length_ = file_.size();
-  uint16_t date = 0, time = 0;
-  file_.getModifyDateTime(&date, &time);
-  revision_ = static_cast<uint32_t>(length_) ^ static_cast<uint32_t>(length_ >> 32) ^
-              (static_cast<uint32_t>(date) << 16 | time);
   return true;
 }
 
 void SdBookSource::close() {
   if (file_) file_.close();
   length_ = 0;
-  revision_ = 0;
 }
 
 int32_t SdBookSource::readAt(uint64_t offset, void* dst, uint32_t len) {
-  // Source reads happen during import/layout/image decode, never on ordinary
+  // Source reads happen during validation/import/layout/image decode, never on ordinary
   // cached text turns. Feed the scheduler even for huge OPF/TOC documents.
   if (millis() - lastYieldMs_ >= 20) {
     delay(1);

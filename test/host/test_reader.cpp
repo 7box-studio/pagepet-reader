@@ -105,7 +105,31 @@ int main(int argc, char** argv) {
 
   assert(open("/plain.txt"));
   assert(reader.spineCount() == 1 && reader.pageCount() > 5);
+  const uint32_t txtReads = hostsd::sourceReads;
   assert(reader.next(display) == Move::Moved && reader.render(display));
+  while (reader.page() < reader.pageCount() / 2) assert(reader.next(display) == Move::Moved);
+  const uint32_t resume = reader.characterOffset();
+  assert(hostsd::sourceReads == txtReads);
+  reader.close();
+
+  // The SD stub always reports the same timestamp. Change a single byte well
+  // inside the book, leaving its name, length, beginning and end untouched.
+  const auto txt = hostsd::root / "plain.txt";
+  const auto length = fs::file_size(txt);
+  const auto txtLoans = display.loans;
+  assert(open("/plain.txt", resume) && reader.render(display));
+  assert(display.loans == txtLoans);
+  const auto originalPage = display.pixels;
+  reader.close();
+  {
+    std::fstream edit(txt, std::ios::in | std::ios::out | std::ios::binary);
+    edit.seekp(length / 2);
+    assert(edit.put('X'));
+  }
+  assert(fs::file_size(txt) == length);
+  assert(open("/plain.txt", resume) && reader.render(display));
+  assert(display.pixels != originalPage);
+  assert(display.loans == txtLoans + 1);
   reader.close();
   assert(!open("/invalid.epub"));
   assert(!open("/encrypted.epub") && reader.status() == Status::Encrypted);

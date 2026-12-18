@@ -11,12 +11,10 @@ class SdBookSource final : public freeink::book::BookSource {
   void close();
   int32_t readAt(uint64_t offset, void* dst, uint32_t len) override;
   uint64_t size() const override { return length_; }
-  uint32_t revision() const { return revision_; }
 
  private:
   FsFile file_;
   uint64_t length_ = 0;
-  uint32_t revision_ = 0;
   uint32_t lastYieldMs_ = 0;
 };
 

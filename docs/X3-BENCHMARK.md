@@ -48,6 +48,8 @@ The firmware logs page timing in this form at 115200 baud:
 
 Copy the largest observed `render`, the lowest `free`, and the lowest `largest` values into the test notes. Measure cache size on the card after the build and after a warm reopen.
 
+For both TXT sizes, compare three warm opens with the previous firmware on the same card. Record the median Confirm-to-page time and the new `[reader] TXT fingerprint=…ms` time separately. An unchanged book should produce no layout log. With the device off, edit a visible word in place, preserving the byte count and modification time. Resume and check for one rebuild, the new text, and a cache hit on the following open. Ordinary page turns should produce no fingerprint log.
+
 ## Button path to verify
 
 Home → Library → Up/Down → Confirm enters folders or opens a book. Back from reading returns to its folder with the book selected; Back from a folder selects that folder in its parent, and Back from the root returns Home. Continue reading on Home (or Back as a shortcut) resumes the saved full path. In Reading, Confirm opens the reading menu on pages with footnotes or in books with contents. Select Reading settings there to test both sizes. On books without these menu items, Confirm opens text settings directly. Up/Down previews a size and Confirm applies it. Error screen: Confirm retries, Back returns Home. Power enters sleep; releasing the power button after wake must not trigger a second sleep.
