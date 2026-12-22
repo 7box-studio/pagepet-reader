@@ -680,8 +680,10 @@ void petRenderedPage() {
     event.weekday = petCalendar::weekday(event.local_day);
   }
   const int32_t previousDay = pet.state().last_qualified_day;
-  if (bookmark.credit(pet, event, dailyGoal.forDay(event.local_day))) petJournalDirty = true;
+  pet.onPageTurn(event, dailyGoal.forDay(event.local_day), bookmark.ready());
   if (pet.state().last_qualified_day > previousDay) {
+    bookmark.recordGoal(previousDay, pet.state().last_qualified_day, pet.state().streak_days);
+    petJournalDirty = true;
     petHistory = petCalendar::recordDay(petHistory, previousDay, pet.state().last_qualified_day);
     if (pet.state().streak_days > bestPetStreak) bestPetStreak = pet.state().streak_days;
     savePet();
@@ -1180,7 +1182,7 @@ void drawCompanion() {
 }
 
 unsigned activeStreak(int32_t today) {
-  return bookmark.active(pet.state(), today);
+  return pet.activeStreak(today, bookmark.ready());
 }
 
 void drawCalendar() {
