@@ -131,25 +131,70 @@ inline constexpr char spineTiles[][6] = {
 inline constexpr Sprite spine(spineTiles);
 
 
-constexpr uint32_t shelfPages = 150, lampPages = 300, chairPages = 500;
+constexpr unsigned step = 300;
 
-inline void draw(ui::DisplayTarget& target, uint32_t pages, unsigned books = 0) {
+inline void draw(ui::DisplayTarget& target, unsigned tier, unsigned books) {
   const auto ink = ui::Paint::solid(ui::Color::Black);
-  if (pages >= shelfPages || books) {
+  if (tier >= 1 || books) {
     stamp(target, 44, 217, shelves);
     stamp(target, 54, 172, plant);
     for (unsigned i = 0; i < books && i < 7; ++i) stamp(target, 51 + i * 13, 268, spine);
   }
-  if (pages >= lampPages) {
+  if (tier >= 2) {
     stamp(target, 396, 104, lamp);
     target.fill({432, 152, 6, 149}, ink);
     target.fill({421, 300, 28, 3}, ink);
     target.fill({416, 303, 38, 4}, ink);
   }
-  if (pages >= chairPages) {
+  if (tier >= 3) {
     target.fill({374, 223, 106, 88}, ui::Paint::solid(ui::Color::White));
     stamp(target, 374, 223, chair);
   }
+}
+
+inline constexpr char moonTiles[][18] = {
+    "      ######",
+    "    ##    #",
+    "   #     #",
+    "  #     #",
+    " #     #",
+    " #     #",
+    "#      #",
+    "#      #",
+    "#       #",
+    " #       ##",
+    " #         #####",
+    "  #           #",
+    "   ##       ##",
+    "     #######",
+};
+inline constexpr Sprite crescent(moonTiles);
+
+inline constexpr char waveTiles[][13] = {
+    " ##",
+    "   ##",
+    "     #",
+    " ##   #",
+    "   #   #",
+    "    #   #",
+    "     #  #",
+    "     #   #",
+    "         #",
+};
+inline constexpr Sprite wave(waveTiles);
+
+inline void night(ui::DisplayTarget& target, int x, int y) {
+  stamp(target, x + 8, y + 8, crescent, 2);
+  stamp(target, x + 46, y + 26, spark, 2);
+  stamp(target, x + 5, y + 46, spark, 1);
+}
+
+inline void welcome(ui::DisplayTarget& target, int x, int y) {
+  const auto paper = ui::Paint::solid(ui::Color::White);
+  target.fill({static_cast<int16_t>(x + 140), static_cast<int16_t>(y + 84), 26, 28}, paper);
+  stamp(target, x + 140, y + 96, smile, 2);
+  stamp(target, x + 39, y + 21, heart, 2);
+  stamp(target, x + 222, y + 104, wave, 2);
 }
 
 inline void celebrate(ui::DisplayTarget& target, int x, int y) {

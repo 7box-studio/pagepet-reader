@@ -36,8 +36,8 @@ The measurement procedure for future hardware runs is in the [X3 benchmark check
 ### Dragon and wardrobe
 
 <p align="center">
-  <img src="docs/screenshots/dragon-outfit-en.png" alt="Pixel dragon wearing a crown, glasses and scarf and holding a satchel" width="190">
-  <img src="docs/screenshots/wardrobe-rewards-en.png" alt="Scarf preview with progress toward three accessory rewards" width="190">
+  <img src="docs/screenshots/dragon-outfit-en.png" alt="Dragon in a stargazer hat and moon pendant holding a daisy at night" width="190">
+  <img src="docs/screenshots/wardrobe-rewards-en.png" alt="Previewing the stargazer hat before reaching 3,500 pages" width="190">
   <img src="docs/screenshots/pagepet-calendar-en.png" alt="Calendar with a protected leap day marked by a ring" width="190">
 </p>
 
@@ -91,21 +91,31 @@ Meet seven daily goals to earn one **bookmark**. You can hold one at a time. If 
 
 If the calendar asks for the date, open **Clock**. Use Up/Down to change a field and Confirm to move to the next field and save. Set the X3 clock to local time. Reading still earns XP and page-based rewards when the clock is unavailable.
 
-The dragon reads after the first credited page and smiles when the daily goal is met. The artwork updates only when PagePet is drawn. There are no in-book notifications or background screen refreshes.
+The dragon reads after the first credited page and smiles when the daily goal is met. Between 10 pm and 5 am, a crescent moon and stars appear after you read. After a day away, open PagePet before your first credited page to see the dragon wink and wave. The artwork updates only when PagePet is drawn. There are no in-book notifications or background screen refreshes.
 
-New items appear in the Accessories row. Confirm opens a preview, a second Confirm equips the item, and Back keeps the previous outfit. After you preview the new items, the row shows how many of the 11 items you have unlocked. It previews the next reward for total pages read, starting with the lantern at five pages. After the last page reward, it shows any remaining streak or level requirement.
+### Accessories
 
-Open **PagePet → Accessories** to preview items and see progress toward each locked reward. The book satchel unlocks at 35 credited pages, the reader’s crown at level 3, and the striped scarf after meeting the daily goal three days in a row. The scarf stays available once your best streak reaches three days. Wear one item in each slot and confirm an equipped item to remove it. PagePet progress, calendar marks and the outfit are stored on the microSD card.
+Each **250 credited pages** across all books unlocks an item. **PagePet → Accessories** shows your progress toward the next reward and opens new items in preview. Confirm equips an item, confirming a worn item removes it, and Back cancels the preview. You can wear one item each on the head, eyes, chest and paw.
+
+| Pages | Reward | Pages | Reward |
+| ---: | --- | ---: | --- |
+| 250 | Reading lantern | 2,000 | Top hat |
+| 500 | Daisy | 2,250 | Star medal |
+| 750 | Reading cap | 2,500 | Book satchel |
+| 1,000 | Round glasses | 2,750 | Square glasses |
+| 1,250 | Striped scarf | 3,000 | Ribbon medal |
+| 1,500 | Pocket book | 3,250 | Reader’s crown |
+| 1,750 | Moon pendant | 3,500 | Stargazer hat |
 
 ### Reading nook
 
-A bookshelf with a plant appears at 150 credited pages, a floor lamp at 300 and an armchair at 500. Earlier reading counts. You can also unlock the shelf early by adding your first finished book.
+A bookshelf with a plant appears at 300 credited pages, a floor lamp at 600 and an armchair at 900. You can also unlock the shelf early by adding your first finished book.
 
 In **PagePet → Finished books**, select the last book you opened and confirm to add it. Back cancels. Use the side buttons to browse six entries at a time. The illustration shows up to seven spines and the full list stays on the card. Contents jumps and footnotes never add books. A content fingerprint identifies duplicate copies. You can add a changed edition separately.
 
 <img src="docs/screenshots/finished-books-en.png" alt="Five books on the finished shelf" width="220">
 
-The microSD card’s `.pagepet` folder holds the companion journal `pet.dat` (94 bytes) and `shelf.dat` (136 bytes per book including its filename). Earlier saves load automatically. Existing accessories start as seen and bookmark progress starts at zero. Back up the folder before downgrading because older firmware cannot read the new journal.
+The microSD card’s `.pagepet` folder holds the companion journal `pet.dat` (98 bytes) and `shelf.dat` (136 bytes per book including its filename). Earlier saves load automatically. You keep your page count, outfit, unlocked items and furniture. The next reward skips anything you already earned. Back up the folder before downgrading because older firmware cannot read the new journal.
 
 ## Build
 

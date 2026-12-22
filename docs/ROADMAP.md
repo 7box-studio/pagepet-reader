@@ -42,9 +42,9 @@ Someone opens a book for a few minutes, reads a few pages and puts the reader aw
 
 A forward turn after 15 seconds to five minutes on a page earns XP and wardrobe progress. The daily goal defaults to five pages. A new goal of 1–50 pages takes effect the next day. The calendar keeps a 64-day window ending on the most recent completed day and stores the best streak separately.
 
-[PagePet](../README.md#pagepet) has two reading reactions and 11 items across four slots. New items open directly in preview. Seven completed goals earn a bookmark that bridges one missed day. The first pages after a broken streak no longer earn its expired bonus.
+[PagePet](../README.md#pagepet) shows the dragon reading, smiling at a completed goal or waving after a break. A moon and stars appear at night. The wardrobe unlocks one of 14 items every 250 credited pages up to 3,500. Seven completed goals earn a bookmark that bridges one missed day. The first pages after a broken streak no longer earn its expired bonus.
 
-The reading nook keeps growing after the last page-based accessory at 150 pages. The shelf, lamp and chair appear at 150, 300 and 500 pages. Readers add finished books themselves, which works for short stories and books with endnotes after the last chapter.
+The shelf, lamp and chair appear at 300, 600 and 900 pages. Upgrades preserve furniture and unlocked items. Readers add finished books themselves, which works for short stories and books with endnotes after the last chapter.
 
 ### Next checks
 

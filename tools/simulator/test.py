@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end button tests against the native build of src/main.cpp."""
 from pathlib import Path
+import binascii
 import re
 import os
 import struct
@@ -271,16 +272,10 @@ def test_pet_calendar(binary):
             state, wardrobe = key("ok")
             assert state["screen"] == "accessories"
             save_png(wardrobe, Path("/tmp/pagepet-accessories.png"))
-            assert state["petPreview"] == state["petFresh"] == 1
-            assert key("ok")[0]["petAccessory"] == 1
-            # Try on the hat, then equip it without replacing the lantern.
+            assert state["petUnlocked"] == state["petFresh"] == 0
+            assert key("down")[0]["petPreview"] == 1
             assert key("ok")[0]["screen"] == "accessories"
-            state, cap_preview = key("up")
-            assert state["petPreview"] == 3
-            state, cap_preview = key("down")
-            assert state["petPreview"] == 4
-            assert state["petOutfit"] == 1 << 1 and cap_preview != wardrobe
-            assert key("ok")[0]["petOutfit"] == (1 << 1) | (1 << 4)
+            key("back")
             key("up")
             assert key("ok")[0]["screen"] == "calendar"
             key("right")
@@ -291,8 +286,8 @@ def test_pet_calendar(binary):
             assert state["screen"] == "calendar"
             assert (state["petDailyGoal"], state["petNextGoal"], state["petStreak"]) == (5, 3, 2)
             state, _ = key("restart")
-            assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (1, 2, "3")
-            assert state["petOutfit"] == (1 << 1) | (1 << 4)
+            assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (0, 2, "3")
+            assert state["petOutfit"] == 0
             assert (state["petDailyGoal"], state["petNextGoal"]) == (5, 3)
             state, _ = key("clock 2028-03-02T00:00")
             assert (state["petDailyGoal"], state["petStreak"]) == (3, 2)
@@ -308,12 +303,12 @@ def test_pet_calendar(binary):
             record = card / ".pagepet/pet.dat"
             record.rename(record.with_suffix(".dat.bak"))
             state, _ = key("restart")
-            assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (1, 1, "13")
+            assert (state["petAccessory"], state["petStreak"], state["petHistory"]) == (0, 1, "13")
             assert state["petDailyGoal"] == 3
             assert state["petBestStreak"] == 2
             backup = record.with_suffix(".dat.bak")
             latest_journal = backup.read_bytes()
-            for size, goal in [(62, 3), (58, 3), (50, 5)]:
+            for size, goal in [(90, 3), (62, 3), (58, 3), (50, 5)]:
                 previous_journal = bytearray(latest_journal[:size])
                 previous_journal[46:50] = (1).to_bytes(4, "little")  # Legacy single-item ID
                 checksum = 2166136261
@@ -333,119 +328,137 @@ def test_pet_calendar(binary):
             backend.close()
 
 
+def seed_pet(card, pages, *, legacy=False, seen=0, outfit=0, best=0):
+    # The 94-byte journal predates the 250-page wardrobe. The current format
+    # includes a separate word for old rewards, even when none were earned.
+    raw = struct.pack("<2sBBIIIIiiHHHBB", b"CP", 1, 0, pages * 10, pages, 0, 0, -1, -1, 0, 0, 0, 7, 0)
+    raw += struct.pack("<H", binascii.crc_hqx(raw, 0xffff))
+    raw += struct.pack("<13I", 0, 0, 0x80000000 | outfit, 5 | (5 << 16), 0, best, 0, 0, 0, seen, 0, 0, 0)
+    if not legacy:
+        raw += struct.pack("<I", 0)
+    checksum = 2166136261
+    for byte in raw:
+        checksum = ((checksum ^ byte) * 16777619) & 0xffffffff
+    record = card / ".pagepet/pet.dat"
+    record.parent.mkdir(exist_ok=True)
+    record.write_bytes(raw + struct.pack("<I", checksum))
+
+
 def test_accessory_unlocks(binary):
-    with tempfile.TemporaryDirectory(prefix="pagepet-unlocks-") as folder:
+    order = [0, 1, 12, 4, 3, 9, 2, 13, 7, 5, 10, 6, 8, 11, 14]
+    seen = 0
+    for rank, item in enumerate(order[1:], 1):
+        with tempfile.TemporaryDirectory(prefix="pagepet-unlocks-") as folder:
+            card = Path(folder)
+            (card / "book.txt").write_text("A little dragon.\n" * 200)
+            seed_pet(card, rank * 250 - 1, seen=seen, best=7)
+            backend = Backend(binary, card, env=dict(os.environ, PAGEPET_SIM_CLOCK="unset"))
+            try:
+                def key(command):
+                    backend.send(command)
+                    return backend.ready()[0]
+
+                state, _ = backend.ready()
+                assert (state["petUnlocked"], state["petNextReward"], state["petFresh"]) == (rank - 1, item, 0)
+                key("ok")
+                key("ok")
+                key("advance")
+                state = key("down")
+                assert (state["petPages"], state["petUnlocked"], state["petFresh"]) == (rank * 250, rank, item)
+                assert state["petNextReward"] == order[(rank + 1) % len(order)]
+                key("back")
+                key("back")
+                key("down")
+                assert key("ok")["screen"] == "companion"
+                key("down")
+                preview = key("ok")
+                assert preview["petPreview"] == item and preview["petOutfit"] == 0
+                assert key("ok")["petOutfit"] == 1 << item
+                restored = key("restart")
+                assert restored["petOutfit"] == 1 << item and restored["petFresh"] == 0
+                assert restored["petUnlocked"] == rank
+                seen |= 1 << item
+            finally:
+                backend.close()
+
+
+def test_outfit(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-outfit-") as folder:
         card = Path(folder)
-        (card / "book.txt").write_text("A dragon found another book.\n" * 6000, encoding="utf-8")
+        seed_pet(card, 3500, seen=0x7ffe)
         backend = Backend(binary, card)
         try:
             backend.ready()
 
-            def key(command, screen=None):
+            def key(command):
                 backend.send(command)
-                state, frame = backend.ready()
-                if screen:
-                    assert state["screen"] == screen, state
-                return state, frame
+                return backend.ready()[0]
 
-            def read_pages(count):
-                for _ in range(count):
-                    key("advance")
-                    state, _ = key("down", "reading")
-                return state
+            def wear(item):
+                state = key("ok")
+                assert state["screen"] == "accessories"
+                for _ in range(15):
+                    if state["petPreview"] == item:
+                        break
+                    state = key("down")
+                assert state["petPreview"] == item
+                return key("ok")["petOutfit"]
 
-            def open_wardrobe(item):
-                state, _ = key("ok", "accessories")
-                for _ in range((item - state["petPreview"]) % 12):
-                    state, _ = key("down", "accessories")
-                return state
+            key("down")
+            key("ok")
+            key("down")
+            outfit = 0
+            for item in (12, 3, 13, 14):
+                outfit |= 1 << item
+                assert wear(item) == outfit
+            assert key("restart")["petOutfit"] == outfit
+            key("down")
+            key("ok")
+            key("down")
+            assert wear(13) == outfit ^ (1 << 13)
+            assert wear(0) == 0
+            assert key("restart")["petOutfit"] == 0
+        finally:
+            backend.close()
 
-            def visit_wardrobe(item):
-                key("back", "library")
-                home, _ = key("back", "home")
-                for _ in range((2 - home["selection"]) % 4):
-                    key("down", "home")
-                key("ok", "companion")
-                key("down", "companion")
-                return open_wardrobe(item)
 
-            def resume(from_preview=False):
-                if from_preview:
-                    key("back", "companion")
-                key("back", "home")
-                key("back", "reading")
+def test_old_wardrobe(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-upgrade-") as folder:
+        card = Path(folder)
+        outfit = (1 << 3) | (1 << 4) | (1 << 9) | (1 << 10)
+        seed_pet(card, 65, legacy=True, outfit=outfit, best=3, seen=0x7fe)
+        backend = Backend(binary, card)
+        try:
+            def key(command):
+                backend.send(command)
+                return backend.ready()[0]
 
-            key("clock 2028-02-27T12:00")
-            key("ok", "library")
-            key("ok", "reading")
-            state = read_pages(5)
-            assert (state["petUnlocked"], state["petNextReward"]) == (1, 4)  # Cap before pocket book.
-            key("clock 2028-02-28T12:00")
-            assert read_pages(5)["petBestStreak"] == 2
-            scarf_id, satchel_id, crown_id = 9, 10, 11
-            visit_wardrobe(scarf_id)
-            locked, preview = key("ok", "accessories")
-            assert locked["petOutfit"] == 0
-            save_png(preview, Path("/tmp/pagepet-wardrobe-locked.png"))
-            resume(from_preview=True)
-
-            key("clock 2028-02-29T12:00")
-            assert read_pages(5)["petBestStreak"] == 3
-            key("clock 2028-03-03T12:00")
-            assert visit_wardrobe(scarf_id)["petStreak"] == 0
-            scarf, _ = key("ok", "companion")
-            assert scarf["petOutfit"] == 1 << scarf_id
-            resume()
-
-            state = read_pages(19)
-            assert (state["petPages"], state["petNextReward"]) == (34, satchel_id)
-            visit_wardrobe(satchel_id)
-            assert key("ok", "accessories")[0]["petOutfit"] == 1 << scarf_id
-            resume(from_preview=True)
-            state = read_pages(1)
-            assert (state["petPages"], state["petNextReward"]) == (35, 3)
-            visit_wardrobe(satchel_id)
-            current_outfit = (1 << scarf_id) | (1 << satchel_id)
-            assert key("ok", "companion")[0]["petOutfit"] == current_outfit
-            open_wardrobe(crown_id)
-            assert key("ok", "accessories")[0]["petOutfit"] == current_outfit
-            key("back", "companion")
-            open_wardrobe(4)  # Equip the cap so the crown can replace it later.
-            assert key("ok", "companion")[0]["petOutfit"] == current_outfit | (1 << 4)
-            resume()
-
-            assert read_pages(30)["petPages"] == 65
-            visit_wardrobe(3)  # Round glasses use a separate slot.
-            assert key("ok", "companion")[0]["petOutfit"] == current_outfit | (1 << 4) | (1 << 3)
-            open_wardrobe(crown_id)
-            equipped, outfit = key("ok", "companion")
-            current_outfit |= (1 << crown_id) | (1 << 3)
-            assert equipped["petOutfit"] == current_outfit
-            assert (equipped["petUnlocked"], equipped["petNextReward"]) == (8, 6)
-            save_png(outfit, Path("/tmp/pagepet-wardrobe-unlocked.png"))
-            restored, _ = key("restart", "home")
-            assert restored["petOutfit"] == current_outfit and restored["petBestStreak"] == 3
-            assert (restored["petUnlocked"], restored["petNextReward"]) == (8, 6)
-            key("back", "reading")
-            assert read_pages(84)["petNextReward"] == 8
-            state = read_pages(1)
-            assert (state["petPages"], state["petUnlocked"], state["petNextReward"]) == (150, 11, 0)
+            state, _ = backend.ready()
+            assert state["petOutfit"] == outfit and state["petUnlocked"] == 8
+            assert state["petNextReward"] == 12 and state["petFresh"] == 11
+            key("down")
+            key("ok")
+            key("down")
+            assert key("ok")["petPreview"] == 11  # Unworn crown earned by level.
+            assert key("down")["petPreview"] == 14
+            assert key("ok")["screen"] == "accessories"  # New hat is still locked.
+            assert key("up")["petOutfit"] == outfit
+            new_outfit = (outfit ^ (1 << 4)) | (1 << 11)
+            assert key("ok")["petOutfit"] == new_outfit
+            assert (card / ".pagepet/pet.dat").stat().st_size == 98
+            state = key("restart")
+            assert state["petOutfit"] == new_outfit and state["petUnlocked"] == 8
+            assert state["petFresh"] == 0 and state["petNextReward"] == 12
         finally:
             backend.close()
 
 
 def test_nook(binary):
-    # Feed the original engine format to the real upgrade path. Only the
-    # lifetime page count differs, so comparing the artwork isolates each tier.
-    import binascii
     with tempfile.TemporaryDirectory(prefix="pagepet-nook-") as folder:
         card = Path(folder)
-        data = card / ".pagepet"
-        data.mkdir()
-        scenes = {}
-        for pages in (149, 150, 299, 300, 499, 500):
-            record = struct.pack("<2sBBIIIIiiHHHBB", b"CP", 1, 0, 6000, pages, 0, 0, -1, -1, 0, 0, 0, 7, 0)
-            (data / "pet.dat").write_bytes(record + struct.pack("<H", binascii.crc_hqx(record, 0xffff)))
+
+        def scene(pages, legacy=False):
+            seed_pet(card, pages, legacy=legacy, seen=0x7ffe)
             backend = Backend(binary, card, env=dict(os.environ, PAGEPET_SIM_CLOCK="unset"))
             try:
                 backend.ready()
@@ -456,20 +469,60 @@ def test_nook(binary):
                 assert state["petFresh"] == 0 and state["petPages"] == pages
                 assert state["screen"] == "companion"
                 _, _, rows = gray_frame(frame)
-                scenes[pages] = (b"".join(row[35:154] for row in rows[80:315]),
-                                 b"".join(row[370:490] for row in rows[80:315]))
+                return (b"".join(row[35:154] for row in rows[80:315]),
+                        b"".join(row[370:490] for row in rows[80:315]))
             finally:
                 backend.close()
-        assert scenes[149][0] != scenes[150][0] and scenes[149][1] == scenes[150][1]
-        assert scenes[150] == scenes[299] and scenes[300] == scenes[499]
-        assert scenes[299][1] != scenes[300][1] and scenes[499][1] != scenes[500][1]
-        assert scenes[150][0] == scenes[500][0]
+
+        scenes = {p: scene(p) for p in (299, 300, 599, 600, 899, 900)}
+        assert scenes[299][0] != scenes[300][0] and scenes[299][1] == scenes[300][1]
+        assert scenes[300] == scenes[599] and scenes[600] == scenes[899]
+        assert scenes[599][1] != scenes[600][1] and scenes[899][1] != scenes[900][1]
+        assert scenes[300][0] == scenes[900][0]
+        for old, current in [(150, 300), (300, 600), (500, 900)]:
+            assert scene(old, legacy=True) == scenes[current]
+
+
+def test_reactions(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-reactions-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("Another little dragon.\n" * 200)
+        seed_pet(card, 4, legacy=True)
+        backend = Backend(binary, card, env=dict(os.environ, PAGEPET_SIM_CLOCK="2028-02-27T12:00"))
+        try:
+            backend.ready()
+
+            def key(command):
+                backend.send(command)
+                return backend.ready()
+
+            def pose(timestamp):
+                key("clock " + timestamp)
+                key("down")
+                return active_sprite(key("up")[1])
+
+            for command in ("ok", "ok", "advance", "down", "back", "back", "down", "ok"):
+                state, frame = key(command)
+            assert state["screen"] == "companion" and state["petPages"] == 5
+            day = active_sprite(frame)
+            assert day != idle_sprite()
+            assert pose("2028-02-27T21:59") == day
+            night = pose("2028-02-27T22:00")
+            assert night != day and pose("2028-02-27T04:59") == night
+            assert pose("2028-02-27T05:00") == day
+            assert pose("2028-02-28T12:00") == idle_sprite()
+            assert pose("2028-02-29T12:00") not in (day, night, idle_sprite())
+            # After migration page five must not trigger the old lantern rule.
+            assert key("restart")[0]["petUnlocked"] == 0
+        finally:
+            backend.close()
 
 
 def test_bookmark(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-bookmark-") as folder:
         card = Path(folder)
         (card / "book.txt").write_text("A long story about a dragon.\n" * 5000, encoding="utf-8")
+        seed_pet(card, 215)  # Seven daily goals bring the reader to the first reward.
         backend = Backend(binary, card)
         try:
             backend.ready()
@@ -835,7 +888,10 @@ def main():
     test_contents(binary)
     test_pet_calendar(binary)
     test_accessory_unlocks(binary)
+    test_outfit(binary)
+    test_old_wardrobe(binary)
     test_nook(binary)
+    test_reactions(binary)
     test_bookmark(binary)
     test_finished_shelf(binary)
     print("Simulator application checks passed: EPUB/TXT, buttons, battery, settings, resume, sleep, SD retry, PagePet calendar, streak, rewards, streak bookmarks and finished books.")

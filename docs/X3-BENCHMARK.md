@@ -66,14 +66,14 @@ Test every path on both controller variants. Record any difference before changi
 
 ## PagePet calendar
 
-Set local time from PagePet → Reading calendar → Clock. Read four credited pages and sleep. After waking, read one more and check that the day is marked complete. Repeat across midnight and a month boundary, then skip a day and check that the current streak expires. Equip the reading lantern and power-cycle the reader to verify the item and calendar marks persist. Check that the calendar prompts for a date when the RTC reports invalid time.
+Set local time from PagePet → Reading calendar → Clock. Read four credited pages and sleep. After waking, read one more and check that the day is marked complete. Repeat across midnight and a month boundary, then skip a day and check that the current streak expires. At 250 credited pages, equip the reading lantern and power-cycle the reader to verify the item and calendar marks persist. Check that the calendar prompts for a date when the RTC reports invalid time.
 
 Set the daily goal to three pages and restart. Check that the current day still uses its original goal and that the calendar applies the new goal at the next local midnight.
 
 ## PagePet on X3
 
 - Compare ordinary cached turns before and after the update on the same book. Check the single refresh per turn, heap and largest free block. Leave the dragon visible for five minutes and check that it never refreshes on a timer.
-- Check idle, reading and happy poses with both glasses and all four accessory slots occupied. Try pages 149/150, 299/300 and 499/500. Look for ghosting after returning to the book.
+- Check idle, reading, happy and welcome poses with both types of glasses and all four accessory slots occupied. Check the night scene after reading at 22:00. Try pages 249/250 and 3,499/3,500 for accessories and 299/300, 599/600 and 899/900 for furniture. Look for ghosting after returning to the book.
 - Start with a copy of an old journal. Check the outfit, record and new reward preview after restart. Complete seven goals, skip one day, then meet the next goal. Check the ring and streak after sleep. Repeat with two missed days and an unset clock.
 - Time opening, paging and adding a book to a shelf of 1, 100 and 1,000 entries. Check for one entry after adding a copy twice. Interrupt an append on a disposable card, retry and verify the previous entries. Check that reading and position saving still work with a damaged shelf.
 

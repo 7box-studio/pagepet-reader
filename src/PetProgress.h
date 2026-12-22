@@ -57,12 +57,14 @@ struct Bookmark {
   }
 };
 
-enum class Reaction : uint8_t { Idle, Reading, Happy };
+enum class Reaction : uint8_t { Idle, Reading, Happy, Welcome };
 
 inline Reaction reaction(const companion::CompanionState& state, int32_t day) {
   if (day >= 0 && state.last_qualified_day == day) return Reaction::Happy;
   if (day >= 0 ? state.last_read_day == day && state.day_pages : state.session_pages)
     return Reaction::Reading;
+  if (state.last_read_day >= 0 && day > state.last_read_day && day - state.last_read_day >= 2)
+    return Reaction::Welcome;
   return Reaction::Idle;
 }
 

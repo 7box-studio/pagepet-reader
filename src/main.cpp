@@ -13,6 +13,7 @@
 #include <progression.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 
@@ -73,7 +74,11 @@ constexpr size_t PET_BASE_BYTES = companion::CompanionEngine::kRecordSize;
 constexpr size_t PET_LEGACY_JOURNAL_BYTES = PET_BASE_BYTES + 4 * sizeof(uint32_t);
 constexpr size_t PET_GOAL_JOURNAL_BYTES = PET_BASE_BYTES + 6 * sizeof(uint32_t);
 constexpr size_t PET_OUTFIT_BYTES = PET_BASE_BYTES + 7 * sizeof(uint32_t);
-constexpr size_t PET_BYTES = PET_BASE_BYTES + 14 * sizeof(uint32_t);
+constexpr size_t PET_SHELF_BYTES = PET_BASE_BYTES + 14 * sizeof(uint32_t);
+constexpr size_t PET_BYTES = PET_SHELF_BYTES + sizeof(uint32_t);
+// Only previous firmware's earned rewards are grandfathered. Re-evaluating its
+// thresholds on every boot would unlock low-cost items for new readers too.
+uint32_t legacyRewards = 0;
 petProgress::Bookmark bookmark;
 uint32_t seenAccessories = 0;
 uint32_t lastBookPath = 0, lastBookFingerprint = 0;
@@ -102,32 +107,48 @@ bool calendarHasPrevious = false;
 // The wardrobe journal saves these IDs as bit positions. Append new items.
 enum AccessoryId : uint8_t {
   NoAccessory, Lantern, PocketBook, RoundGlasses, ReadingCap, StarMedal, SquareGlasses, TopHat, RibbonMedal,
-  ReadingScarf, BookSatchel, ReaderCrown, AccessoryCount
+  ReadingScarf, BookSatchel, ReaderCrown, Daisy, MoonPendant, StargazerHat, AccessoryCount
 };
 enum class AccessorySlot : uint8_t { None, Paw, Eyes, Head, Chest };
-enum class AccessoryMetric : uint8_t { Pages, BestStreak, Level };
 struct Accessory {
   strings::Text name;
-  unsigned required;
   AccessorySlot slot;
-  AccessoryMetric metric = AccessoryMetric::Pages;
 };
 constexpr Accessory accessories[] = {
-    {strings::Text::PetAccessoryNone, 0, AccessorySlot::None},
-    {strings::Text::PetAccessoryLantern, 5, AccessorySlot::Paw},
-    {strings::Text::PetAccessoryBook, 20, AccessorySlot::Paw},
-    {strings::Text::PetAccessoryGlasses, 50, AccessorySlot::Eyes},
-    {strings::Text::PetAccessoryCap, 10, AccessorySlot::Head},
-    {strings::Text::PetAccessoryStar, 25, AccessorySlot::Chest},
-    {strings::Text::PetAccessorySquare, 75, AccessorySlot::Eyes},
-    {strings::Text::PetAccessoryTopHat, 100, AccessorySlot::Head},
-    {strings::Text::PetAccessoryRibbon, 150, AccessorySlot::Chest},
-    {strings::Text::PetAccessoryScarf, 3, AccessorySlot::Chest, AccessoryMetric::BestStreak},
-    {strings::Text::PetAccessorySatchel, 35, AccessorySlot::Paw},
-    {strings::Text::PetAccessoryCrown, 3, AccessorySlot::Head, AccessoryMetric::Level},
+    {strings::Text::PetAccessoryNone, AccessorySlot::None},
+    {strings::Text::PetAccessoryLantern, AccessorySlot::Paw},
+    {strings::Text::PetAccessoryBook, AccessorySlot::Paw},
+    {strings::Text::PetAccessoryGlasses, AccessorySlot::Eyes},
+    {strings::Text::PetAccessoryCap, AccessorySlot::Head},
+    {strings::Text::PetAccessoryStar, AccessorySlot::Chest},
+    {strings::Text::PetAccessorySquare, AccessorySlot::Eyes},
+    {strings::Text::PetAccessoryTopHat, AccessorySlot::Head},
+    {strings::Text::PetAccessoryRibbon, AccessorySlot::Chest},
+    {strings::Text::PetAccessoryScarf, AccessorySlot::Chest},
+    {strings::Text::PetAccessorySatchel, AccessorySlot::Paw},
+    {strings::Text::PetAccessoryCrown, AccessorySlot::Head},
+    {strings::Text::PetAccessoryDaisy, AccessorySlot::Paw},
+    {strings::Text::PetAccessoryMoon, AccessorySlot::Chest},
+    {strings::Text::PetAccessoryStargazer, AccessorySlot::Head},
+};
+// Menu order determines the price, independently of the on-card IDs.
+constexpr unsigned rewardStep = 250;
+constexpr AccessoryId rewardOrder[] = {
+    NoAccessory, Lantern, Daisy, ReadingCap, RoundGlasses, ReadingScarf, PocketBook, MoonPendant,
+    TopHat, StarMedal, BookSatchel, SquareGlasses, RibbonMedal, ReaderCrown, StargazerHat,
 };
 constexpr size_t accessoryCount = sizeof(accessories) / sizeof(accessories[0]);
-static_assert(accessoryCount == AccessoryCount && accessoryCount <= 31);
+static_assert(accessoryCount == AccessoryCount && accessoryCount <= 29);
+static_assert(sizeof(rewardOrder) / sizeof(rewardOrder[0]) == accessoryCount);
+constexpr auto rewardRanks = [] {
+  std::array<unsigned char, accessoryCount> ranks{};
+  for (size_t row = 0; row < accessoryCount; ++row) ranks[rewardOrder[row]] = row;
+  return ranks;
+}();
+static_assert([] {
+  for (size_t i = 0; i < accessoryCount; ++i) if (rewardOrder[rewardRanks[i]] != i) return false;
+  return true;
+}());
 constexpr uint32_t ACCESSORY_MASK_FLAG = UINT32_C(1) << 31;
 constexpr uint32_t ACCESSORY_BITS = ((UINT32_C(1) << accessoryCount) - 1) & ~UINT32_C(1);
 size_t petSelection = 0;
@@ -144,47 +165,53 @@ size_t firstWornAccessory() {
   return NoAccessory;
 }
 
-uint32_t accessoryProgress(AccessoryMetric metric) {
-  switch (metric) {
-    case AccessoryMetric::BestStreak: return bestPetStreak;
-    case AccessoryMetric::Level: return companion::levelForXp(pet.state().total_xp);
-    case AccessoryMetric::Pages: return pet.state().valid_pages;
-  }
-  return 0;
-}
+unsigned requiredPages(size_t id) { return rewardRanks[id] * rewardStep; }
 
 bool accessoryAvailable(size_t id) {
-  const auto& item = accessories[id];
-  return accessoryProgress(item.metric) >= item.required;
+  return (legacyRewards & accessoryBit(id)) || pet.state().valid_pages >= requiredPages(id);
 }
 
 struct WardrobeProgress {
   unsigned unlocked = 0;
   size_t next = NoAccessory;
   size_t fresh = NoAccessory;
-  uint32_t available = 0;
 };
 
 WardrobeProgress wardrobeProgress() {
   WardrobeProgress result;
-  // IDs are persistent and are not ordered by unlock threshold. Show the
-  // nearest page reward first, then any remaining level or streak reward.
-  for (size_t i = 1; i < accessoryCount; ++i) {
-    if (accessoryAvailable(i)) {
+  for (const auto id : rewardOrder) {
+    if (id == NoAccessory) continue;
+    if (accessoryAvailable(id)) {
       ++result.unlocked;
-      result.available |= accessoryBit(i);
-      if (!result.fresh && !(seenAccessories & accessoryBit(i))) result.fresh = i;
-      continue;
-    }
-    const auto& item = accessories[i];
-    const auto& next = accessories[result.next];
-    if (result.next == NoAccessory ||
-        (item.metric == AccessoryMetric::Pages &&
-         (next.metric != AccessoryMetric::Pages || item.required < next.required))) {
-      result.next = i;
+      if (!result.fresh && !(seenAccessories & accessoryBit(id))) result.fresh = id;
+    } else if (!result.next) {
+      result.next = id;
     }
   }
   return result;
+}
+
+// Store the old room tier above the accessory bits. It is a floor, not a
+// change to lifetime page counts, so the next milestone still costs the same.
+constexpr unsigned roomShift = 29;
+uint32_t previousRewards() {
+  const auto& state = pet.state();
+  constexpr unsigned thresholds[] = {0, 5, 20, 50, 10, 25, 75, 100, 150};
+  static_assert(sizeof(thresholds) / sizeof(thresholds[0]) == ReadingScarf);
+  uint32_t mask = equippedAccessories;
+  for (size_t id = 1; id < ReadingScarf; ++id)
+    if (state.valid_pages >= thresholds[id]) mask |= accessoryBit(id);
+  if (state.valid_pages >= 35) mask |= accessoryBit(BookSatchel);
+  if (bestPetStreak >= 3) mask |= accessoryBit(ReadingScarf);
+  if (companion::levelForXp(state.total_xp) >= 3) mask |= accessoryBit(ReaderCrown);
+  const uint32_t tier = state.valid_pages >= 500 ? 3 : state.valid_pages >= 300 ? 2 :
+                        state.valid_pages >= 150 ? 1 : 0;
+  return mask | (tier << roomShift);
+}
+
+unsigned nookTier() {
+  const unsigned earned = std::min<unsigned>(3, pet.state().valid_pages / readingNook::step);
+  return std::max<unsigned>(legacyRewards >> roomShift, earned);
 }
 
 uint32_t outfitWith(size_t id, bool removeWorn = false) {
@@ -557,9 +584,10 @@ bool readPet(const char* path) {
   if (!file) return false;
   const size_t size = file.size();
   if ((size != PET_BASE_BYTES && size != PET_LEGACY_JOURNAL_BYTES &&
-       size != PET_GOAL_JOURNAL_BYTES && size != PET_OUTFIT_BYTES && size != PET_BYTES) ||
+       size != PET_GOAL_JOURNAL_BYTES && size != PET_OUTFIT_BYTES &&
+       size != PET_SHELF_BYTES && size != PET_BYTES) ||
       file.read(bytes, size) != static_cast<int32_t>(size)) return false;
-  uint32_t journal[13]{};
+  uint32_t journal[14]{};
   DailyGoal storedGoal;
   if (size != PET_BASE_BYTES) {
     const size_t payload = size - sizeof(uint32_t);
@@ -589,7 +617,8 @@ bool readPet(const char* path) {
   bookmark.history = static_cast<uint64_t>(journal[7]) << 32 | journal[6];
   bookmark.charge = journal[8];
   // Avoid replaying the entire wardrobe as new when upgrading an old card.
-  seenAccessories = size == PET_BYTES ? journal[9] & ACCESSORY_BITS : wardrobeProgress().available;
+  legacyRewards = size == PET_BYTES ? journal[13] : previousRewards();
+  seenAccessories = (size >= PET_SHELF_BYTES ? journal[9] : legacyRewards) & ACCESSORY_BITS;
   lastBookPath = journal[10];
   lastBookFingerprint = journal[11];
   shelfCount = journal[12];
@@ -601,7 +630,7 @@ void loadPet() {
   if (readPet(PET_PATH) || readPet("/.pagepet/pet.dat.bak")) return;
   // A different/empty card must not inherit the previous card's progress.
   pet.setState({});
-  petHistory = bestPetStreak = equippedAccessories = seenAccessories = 0;
+  petHistory = bestPetStreak = equippedAccessories = seenAccessories = legacyRewards = 0;
   lastBookPath = lastBookFingerprint = shelfCount = 0;
   dailyGoal = {};
   bookmark = {};
@@ -620,7 +649,7 @@ bool savePet() {
                               outfit, (static_cast<uint32_t>(dailyGoal.after) << 16) | dailyGoal.before,
                               dailyGoal.startsOn, bestPetStreak, static_cast<uint32_t>(bookmark.history),
                               static_cast<uint32_t>(bookmark.history >> 32), bookmark.charge,
-                              seenAccessories, lastBookPath, lastBookFingerprint, shelfCount};
+                              seenAccessories, lastBookPath, lastBookFingerprint, shelfCount, legacyRewards};
   static_assert(PET_BASE_BYTES + sizeof(journal) + sizeof(uint32_t) == PET_BYTES);
   memcpy(bytes + PET_BASE_BYTES, journal, sizeof(journal));
   const uint32_t crc = checksum(bytes, PET_BYTES - sizeof(uint32_t));
@@ -993,11 +1022,13 @@ void drawDragon(ui::DisplayTarget& target, int16_t y, uint32_t outfit,
                 {dragon_art::kBitmap, dragon_art::kWidth, dragon_art::kHeight,
                  ui::BitmapFormat::Mask1, true}, ui::BitmapMode::Center);
   using namespace dragon_art;
+  if (reaction == petProgress::Reaction::Welcome) readingNook::welcome(target, x, y);
   if (reaction == petProgress::Reaction::Happy) readingNook::celebrate(target, x, y);
   if (reaction == petProgress::Reaction::Reading) {
     if (!(outfit & accessoryBit(PocketBook))) drawDragonAccessory(target, x - 99, y + 49, pocketBook);
     readingNook::stamp(target, x + 46, y + 121, readingNook::spark, 2);
   }
+  if (outfit & accessoryBit(StargazerHat)) drawDragonAccessory(target, x, y, stargazerHat);
   if (outfit & accessoryBit(ReadingCap)) drawDragonAccessory(target, x, y, readingCap);
   if (outfit & accessoryBit(TopHat)) drawDragonAccessory(target, x, y, topHat);
   if (outfit & accessoryBit(ReaderCrown)) drawDragonAccessory(target, x, y, crown);
@@ -1006,6 +1037,8 @@ void drawDragon(ui::DisplayTarget& target, int16_t y, uint32_t outfit,
   if (outfit & accessoryBit(StarMedal)) drawDragonAccessory(target, x, y, starMedal);
   if (outfit & accessoryBit(RibbonMedal)) drawDragonAccessory(target, x, y, ribbonMedal);
   if (outfit & accessoryBit(ReadingScarf)) drawDragonAccessory(target, x, y, scarf);
+  if (outfit & accessoryBit(Daisy)) drawDragonAccessory(target, x, y, daisy);
+  if (outfit & accessoryBit(MoonPendant)) drawDragonAccessory(target, x, y, moonPendant);
   if (outfit & accessoryBit(Lantern)) drawDragonAccessory(target, x, y, lantern);
   if (outfit & accessoryBit(PocketBook)) drawDragonAccessory(target, x, y, pocketBook);
   if (outfit & accessoryBit(BookSatchel)) drawDragonAccessory(target, x, y, bookSatchel);
@@ -1072,10 +1105,9 @@ void drawShelf(finishedShelf::Result result = finishedShelf::Result::Ready) {
                static_cast<unsigned long>(shelfCount));
       smallLabel(target, 40, 652, 448, range, ui::TextAlign::Center);
     }
-    const auto pages = pet.state().valid_pages;
-    const auto next = pages < readingNook::shelfPages && !shelfCount ? Text::NookShelf :
-                      pages < readingNook::lampPages ? Text::NookLamp :
-                      pages < readingNook::chairPages ? Text::NookChair : Text::NookDone;
+    const unsigned tier = nookTier();
+    const auto next = tier == 0 && !shelfCount ? Text::NookShelf : tier < 2 ? Text::NookLamp :
+                      tier < 3 ? Text::NookChair : Text::NookDone;
     smallLabel(target, 40, 704, 448, uiText(next), ui::TextAlign::Center);
   }
   drawChrome(screen);
@@ -1092,8 +1124,12 @@ void drawCompanion() {
   char progress[64];
   petCalendar::Date date;
   const int32_t today = petDay(date);
-  readingNook::draw(target, pet.state().valid_pages, shelfCount);
-  drawDragon(target, 70, equippedAccessories, petProgress::reaction(pet.state(), today));
+  readingNook::draw(target, nookTier(), shelfCount);
+  const auto reaction = petProgress::reaction(pet.state(), today);
+  drawDragon(target, 70, equippedAccessories, reaction);
+  if (today >= 0 && (date.hour >= 22 || date.hour < 5) &&
+      (reaction == petProgress::Reaction::Reading || reaction == petProgress::Reaction::Happy))
+    readingNook::night(target, (target.logicalWidth() - dragon_art::kWidth) / 2, 70);
   if (today >= 0) {
     const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
     const unsigned goal = dailyGoal.forDay(today);
@@ -1131,11 +1167,8 @@ void drawCompanion() {
     const auto& item = accessories[wardrobe.next];
     snprintf(progress, sizeof(progress), uiText(strings::Text::PetNextReward), uiText(item.name));
     smallLabel(target, 48, 640, 262, progress);
-    const auto format = item.metric == AccessoryMetric::BestStreak ? strings::Text::PetRewardStreak :
-                        item.metric == AccessoryMetric::Level ? strings::Text::PetAccessoryLevelProgress :
-                        strings::Text::PetRewardPages;
-    snprintf(progress, sizeof(progress), uiText(format),
-             static_cast<unsigned long>(accessoryProgress(item.metric)), item.required);
+    snprintf(progress, sizeof(progress), uiText(strings::Text::PetRewardPages),
+             static_cast<unsigned long>(pet.state().valid_pages), requiredPages(wardrobe.next));
     smallLabel(target, 310, 640, 168, progress, ui::TextAlign::Right);
   } else {
     smallLabel(target, 48, 640, 430, uiText(strings::Text::PetWardrobeComplete));
@@ -1265,10 +1298,11 @@ void drawAccessories(bool saveFailed = false) {
   screenTitle(target, uiText(strings::Text::PetAccessories));
   drawDragon(target, 92, outfitWith(accessorySelection));
   constexpr size_t visible = 3;
-  const size_t first = accessorySelection / visible * visible;
+  const size_t first = rewardRanks[accessorySelection] / visible * visible;
   const size_t end = std::min(first + visible, accessoryCount);
-  for (size_t i = first; i < end; ++i) {
-    const int16_t y = 358 + (i - first) * 103;
+  for (size_t row = first; row < end; ++row) {
+    const size_t i = rewardOrder[row];
+    const int16_t y = 358 + (row - first) * 103;
     if (accessorySelection == i) focusRow(target, y, 90);
     label(target, 48, y + 10, 430, uiText(accessories[i].name));
     if ((i == NoAccessory && !equippedAccessories) || (equippedAccessories & accessoryBit(i))) {
@@ -1276,13 +1310,9 @@ void drawAccessories(bool saveFailed = false) {
     } else if (accessoryAvailable(i)) {
       if (!(seenAccessories & accessoryBit(i))) smallLabel(target, 48, y + 48, 430, uiText(strings::Text::PetNew));
     } else {
-      const auto& item = accessories[i];
-      const auto format = item.metric == AccessoryMetric::BestStreak ? strings::Text::PetAccessoryStreakProgress :
-                          item.metric == AccessoryMetric::Level ? strings::Text::PetAccessoryLevelProgress :
-                          strings::Text::PetAccessoryUnlock;
-      char requirement[96];
-      snprintf(requirement, sizeof(requirement), uiText(format),
-               static_cast<unsigned long>(accessoryProgress(item.metric)), item.required);
+      char requirement[64];
+      snprintf(requirement, sizeof(requirement), uiText(strings::Text::PetAccessoryUnlock),
+               static_cast<unsigned long>(pet.state().valid_pages), requiredPages(i));
       smallLabel(target, 48, y + 48, 430, requirement);
     }
   }
@@ -1678,8 +1708,8 @@ void loop() {
       drawCompanion();
     }
     else if (previousReleased() || nextReleased()) {
-      accessorySelection = nextReleased() ? (accessorySelection + 1) % accessoryCount
-                                          : (accessorySelection + accessoryCount - 1) % accessoryCount;
+      const size_t row = rewardRanks[accessorySelection];
+      accessorySelection = rewardOrder[(row + (nextReleased() ? 1 : accessoryCount - 1)) % accessoryCount];
       drawAccessories();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM) && accessoryAvailable(accessorySelection)) {
       const uint32_t previous = equippedAccessories;
