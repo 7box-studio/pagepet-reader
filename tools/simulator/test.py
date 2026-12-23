@@ -23,6 +23,68 @@ def active_sprite(frame):
     return b"".join(bitmap[row * 66 + 17:row * 66 + 49] for row in range(70, 326))
 
 
+def test_position_writes(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-position-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("A page of text. " * 1000, encoding="utf-8")
+        record = card / ".pagepet/state.dat"
+        backup = record.with_suffix(".dat.bak")
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def key(command):
+                backend.send(command)
+                return backend.ready()[0]
+
+            key("ok")
+            assert key("ok")["screen"] == "reading"
+            initial = record.read_bytes()
+            # Detect replacement even if the new file has identical contents.
+            os.utime(record, (1000000000, 1000000000))
+            stamp = record.stat().st_mtime_ns
+            assert key("back")["screen"] == "library"
+            assert key("ok")["screen"] == "reading"
+            assert key("power")["sleeping"]
+            key("power")
+            assert key("back")["screen"] == "reading"
+            assert record.stat().st_mtime_ns == stamp
+
+            page = key("down")
+            assert page["character"] > 0 and record.read_bytes() == initial
+            assert key("power")["sleeping"]
+            updated = record.read_bytes()
+            assert updated != initial
+            record.rename(backup)
+            key("power")
+            assert key("back")["character"] == page["character"]
+            assert record.read_bytes() == updated
+
+            # A short write must leave the old position intact and pending changes retryable.
+            key("advance")
+            key("fail-writes")
+            later = key("down")
+            assert later["character"] > page["character"] and record.read_bytes() == updated
+            assert record.with_suffix(".dat.part").is_file()
+            key("allow-writes")
+            assert key("power")["sleeping"]
+            key("power")
+            assert key("back")["character"] == later["character"]
+
+            # A valid v1 TXT record still needs migration on the first resume.
+            key("power")
+            legacy = struct.pack("<III128s", 0x50505431, 1, later["character"], b"/book.txt")
+            checksum = 2166136261
+            for byte in legacy:
+                checksum = ((checksum ^ byte) * 16777619) & 0xffffffff
+            record.write_bytes(legacy + struct.pack("<I", checksum))
+            key("power")
+            assert key("back")["character"] == later["character"]
+            assert struct.unpack_from("<I", record.read_bytes(), 4)[0] == 2
+        finally:
+            backend.close()
+
+
 def test_footnotes(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-footnotes-") as folder:
         card = Path(folder)
@@ -884,6 +946,7 @@ def main():
             assert state["screen"] == "companion"  # empty library is navigable
         finally:
             backend.close()
+    test_position_writes(binary)
     test_footnotes(binary)
     test_contents(binary)
     test_pet_calendar(binary)

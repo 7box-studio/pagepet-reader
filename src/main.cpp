@@ -244,6 +244,7 @@ Screen clockParent = Screen::Calendar;
 size_t settingsSelection = LanguageItem;
 strings::Language pendingLanguage = strings::Language::English;
 bool readingStyleUnsaved = false;
+bool positionDirty = false;
 uint32_t lastStateWriteMs = 0;
 bool wakePowerReleasePending = true;
 char errorText[64]{};
@@ -479,24 +480,26 @@ void openLibrary() {
   else showLibraryError(status);
 }
 
-bool readState(const char* path, SavedState& state) {
+bool readState(const char* path, SavedState& state, bool* legacy = nullptr) {
   FsFile file = card.open(path, O_RDONLY);
   uint8_t bytes[sizeof(SavedState)];
   if (!file || file.size() > sizeof(bytes)) return false;
   const size_t size = file.size();
-  return file.read(bytes, size) == static_cast<int32_t>(size) &&
-         decodeReadingState(bytes, size, &state);
+  if (file.read(bytes, size) != static_cast<int32_t>(size) || !decodeReadingState(bytes, size, &state)) return false;
+  if (legacy) *legacy = size != sizeof(state);
+  return true;
 }
 
-bool readStateWithBackup(const char* path, SavedState& state) {
-  if (readState(path, state)) return true;
+bool readStateWithBackup(const char* path, SavedState& state, bool* needsRewrite = nullptr) {
+  if (readState(path, state, needsRewrite)) return true;
+  if (needsRewrite) *needsRewrite = true;
   char backup[64];
   const int n = snprintf(backup, sizeof(backup), "%s.bak", path);
   return n > 0 && static_cast<size_t>(n) < sizeof(backup) && readState(backup, state);
 }
 
 void loadState() {
-  if (!readStateWithBackup(STATE_PATH, saved)) saved = {};
+  if (!readStateWithBackup(STATE_PATH, saved, &positionDirty)) saved = {};
 }
 
 void positionPath(const char* bookPath, char (&path)[48]) {
@@ -562,6 +565,9 @@ bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSiz
 }
 
 void rememberReadingPosition() {
+  if (saved.characterOffset == reader.characterOffset() && saved.spine == reader.spine() &&
+      strcmp(saved.path, reader.path()) == 0) return;
+  positionDirty = true;
   saved.magic = STATE_MAGIC;
   saved.version = STATE_VERSION;
   saved.characterOffset = reader.characterOffset();
@@ -572,10 +578,13 @@ void rememberReadingPosition() {
 void saveState(bool force = false) {
   const bool inBook = screen == Screen::Reading || screen == Screen::ReadingMenu || screen == Screen::Contents ||
                       (screen == Screen::ReadingSettings && textSettingsParent == Screen::Reading);
-  if (!cardReady || !saved.path[0] || !inBook) return;
+  if (!positionDirty || !cardReady || !saved.path[0] || !inBook) return;
   if (!force && millis() - lastStateWriteMs < 15000) return;
   saved.checksum = readingStateChecksum(&saved, offsetof(SavedState, checksum));
-  if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved))) lastStateWriteMs = millis();
+  if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved))) {
+    positionDirty = false;
+    lastStateWriteMs = millis();
+  }
 }
 
 bool readPet(const char* path) {
@@ -1001,7 +1010,10 @@ void retryError() {
   if (errorIsLibrary) {
     openLibrary();
   } else {
-    if (strcmp(position.path, errorPath) == 0) saved = position;
+    if (strcmp(position.path, errorPath) == 0) {
+      saved = position;
+      positionDirty = true;
+    }
     openBook(errorPath);
   }
 }

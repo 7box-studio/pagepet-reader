@@ -167,6 +167,8 @@ int main(int argc, char** argv) {
     busy = true;
     if (command == "card-off") hostsd::online = false;
     else if (command == "card-on") hostsd::online = true;
+    else if (command == "fail-writes") hostsd::writeBudget = 0;
+    else if (command == "allow-writes") hostsd::writeBudget = -1;
     else if (command == "advance") hostMillis += 30000;
     else if (command.rfind("clock ", 0) == 0) {
       setenv("PAGEPET_SIM_CLOCK", command.c_str() + 6, 1);
