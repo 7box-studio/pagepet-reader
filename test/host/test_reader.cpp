@@ -63,7 +63,8 @@ int main(int argc, char** argv) {
     assert(reader.render(display));
     uint32_t loans = display.loans, reads = hostsd::sourceReads;
     const uint32_t opens = hostsd::fileOpens;
-    assert(reader.next(display) == Move::Moved && reader.next(display) == Move::Moved);
+    assert(reader.next(display) == Move::Moved && reader.render(display));
+    assert(reader.next(display) == Move::Moved);
     assert(reader.render(display));
     assert(display.loans == loans && hostsd::sourceReads == reads);
     assert(hostsd::fileOpens == opens);  // consecutive cache reads reuse the file handle
@@ -71,7 +72,10 @@ int main(int argc, char** argv) {
     assert(offset > 0);
     const uint32_t savedPage = reader.page();
     reader.close();
+    const auto warmOpens = hostsd::fileOpens;
     assert(open(name, offset, 1) && reader.page() == savedPage);
+    assert(hostsd::fileOpens - warmOpens == 3);  // source, catalog and chapter
+    assert(reader.indexCapacity() == 4096);
     assert(display.loans == loans); // warm open does no layout or catalog build
     reader.close();
     assert(open(name, offset, 1, TextReader::TextSize::Small));
@@ -117,7 +121,9 @@ int main(int argc, char** argv) {
   const auto txt = hostsd::root / "plain.txt";
   const auto length = fs::file_size(txt);
   const auto txtLoans = display.loans;
+  const auto txtOpens = hostsd::fileOpens;
   assert(open("/plain.txt", resume) && reader.render(display));
+  assert(hostsd::fileOpens - txtOpens == 2);  // source and page cache
   assert(display.loans == txtLoans);
   const auto originalPage = display.pixels;
   reader.close();
@@ -183,7 +189,11 @@ int main(int argc, char** argv) {
   assert(open("/book.epub", 0, 1) && reader.render(display));
   reader.close();
 
-  assert(open("/large.epub") && reader.pageCount() > 100 && reader.render(display));
+  assert(open("/large.epub") && reader.pageCount() > 512 && reader.render(display));
+  assert(reader.indexCapacity() == 32 * 1024);
+  const auto largeLoans = display.loans;
+  assert(open("/large.epub") && reader.render(display) && display.loans == largeLoans);
+  assert(reader.indexCapacity() == 32 * 1024);
   reader.close();
   assert(open("/many.epub") && reader.spineCount() == 1700 && reader.render(display));
   reader.close();

@@ -159,15 +159,26 @@ bool TextReader::prepareCatalog(freeink::FreeInkDisplay& display) {
 }
 
 bool TextReader::readIndex() {
-  indexMemory_.reset(new (std::nothrow) uint8_t[INDEX_BYTES]);
+  if (readIndex(SMALL_INDEX_BYTES)) return true;
+  if (status_ != BookStatus::OutOfMemory || !indexMemory_) return false;
+  // Release the small arena before retrying long chapters or dense anchor tables.
+  cacheReader_ = PageCacheReader{};
+  indexArena_.init(nullptr, 0);
+  indexMemory_.reset();
+  return readIndex(INDEX_BYTES);
+}
+
+bool TextReader::readIndex(size_t bytes) {
+  indexMemory_.reset(new (std::nothrow) uint8_t[bytes]);
   if (!indexMemory_) { status_ = BookStatus::OutOfMemory; return false; }
-  indexArena_.init(indexMemory_.get(), INDEX_BYTES);
+  indexArena_.init(indexMemory_.get(), bytes);
   status_ = cacheReader_.open(cache_, cacheName_, generation_, indexArena_);
   return status_ == BookStatus::Ok && !cacheReader_.isPartial();
 }
 
 bool TextReader::prepareCache(freeink::FreeInkDisplay& display, uint32_t chapter, const char* noteHref) {
   if (readIndex()) return true;
+  if (status_ == BookStatus::OutOfMemory) return false;
   cacheReader_ = PageCacheReader{};
   indexArena_.init(nullptr, 0);
   indexMemory_.reset();

@@ -33,6 +33,7 @@ class SdCache final : public freeink::book::CacheStorage {
   int32_t readBackAt(uint32_t offset, void* dst, uint32_t len) override;
 
  private:
+  bool openInput(const char* name);
   bool pathFor(const char* name, char* out, size_t cap) const;
   SDCardManager* card_ = nullptr;
   char dir_[48]{};

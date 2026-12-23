@@ -79,22 +79,24 @@ bool SdCache::remove(const char* name) {
   return !card_->exists(path) || card_->remove(path);
 }
 
-int64_t SdCache::fileSize(const char* name) {
+// Catalog and page readers check the size immediately before reading the file.
+bool SdCache::openInput(const char* name) {
   char path[96];
-  if (!pathFor(name, path, sizeof(path))) return -1;
-  FsFile file = card_->open(path, O_RDONLY);
-  return file ? static_cast<int64_t>(file.size()) : -1;
+  if (!pathFor(name, path, sizeof(path))) return false;
+  if (input_ && strcmp(path, inputPath_) == 0) return true;
+  if (input_) input_.close();
+  input_ = card_->open(path, O_RDONLY);
+  if (!input_) return false;
+  memcpy(inputPath_, path, strlen(path) + 1);
+  return true;
+}
+
+int64_t SdCache::fileSize(const char* name) {
+  return openInput(name) ? static_cast<int64_t>(input_.size()) : -1;
 }
 
 int32_t SdCache::readAt(const char* name, uint32_t offset, void* dst, uint32_t len) {
-  char path[96];
-  if (!pathFor(name, path, sizeof(path)) || len > INT32_MAX) return -1;
-  if (!input_ || strcmp(path, inputPath_) != 0) {
-    if (input_) input_.close();
-    input_ = card_->open(path, O_RDONLY);
-    if (!input_) return -1;
-    memcpy(inputPath_, path, strlen(path) + 1);
-  }
+  if (len > INT32_MAX || !openInput(name)) return -1;
   if (!input_.seekSet(offset)) return -1;
   return input_.read(dst, len);
 }

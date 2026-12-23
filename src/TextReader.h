@@ -41,6 +41,7 @@ class TextReader {
   Move next(freeink::FreeInkDisplay& display);
   Move previous(freeink::FreeInkDisplay& display);
   uint32_t page() const { return page_; }
+  size_t indexCapacity() const { return indexArena_.capacity(); }
   uint32_t pageCount() const { return cacheReader_.pageCount(); }
   uint32_t characterOffset() const { return character_; }
   bool isEpub() const { return epub_; }
@@ -53,6 +54,7 @@ class TextReader {
   TextSize textSize() const { return textSize_; }
 
  private:
+  static constexpr size_t SMALL_INDEX_BYTES = 4 * 1024;
   static constexpr size_t INDEX_BYTES = 32 * 1024;
   static constexpr size_t PAGE_BYTES = 20 * 1024;
   static constexpr size_t BUILD_BYTES = 112 * 1024;
@@ -70,6 +72,7 @@ class TextReader {
   void collectNotes(const freeink::book::Page& page);
   Move moveChapter(freeink::FreeInkDisplay& display, bool forward);
   bool readIndex();
+  bool readIndex(size_t bytes);
   void notifyBuild();
   SdBookSource source_;
   SdCache cache_;
