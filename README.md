@@ -77,7 +77,9 @@ EPUB uses the existing FreeInkBook streaming engine. First open creates a contai
 
 Reading positions store the chapter and character offset and survive changes to text size and typeface. Existing TXT saves are migrated automatically. Replacing an EPUB at the same path invalidates pages using its ZIP directory, including entry CRCs.
 
-If the card fails to save your position when you close a book, the reader tries again before sleep, even from Library or Home. If a card error appears, reinsert the same card and press Retry before putting the reader to sleep. A position held only in memory is lost when the reader powers down.
+If you see **Reading position not saved** in Library or on Home, reopen the book and close it again once the card is writable. The reader also retries before sleep. If a card error appears, reinsert the same card and press **Retry**. Positions held only in memory are lost when the reader powers down.
+
+When switching books, the reader saves the previous book’s position before replacing the Continue reading record. If that save fails, you can still switch between those two books. Opening a third book requires a successful save. Press **Retry** after fixing the card or **Home** to return to the last book via Continue reading.
 
 On each TXT open, the reader scans the file in 1 KiB chunks to detect edits even when its name, size and timestamp stay the same. A matching cache skips layout. Ordinary turns read only the cached pages.
 

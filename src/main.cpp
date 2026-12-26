@@ -233,6 +233,8 @@ Screen screen = Screen::Home;
 bool cardReady = false;
 size_t selection = LibraryItem;
 SavedState saved{};
+// One extra record lets the reader switch books during a temporary SD failure.
+SavedState pendingArchive{};
 strings::Language language = strings::Language::English;
 TextReader::TextSize textSize = TextReader::TextSize::Standard;
 TextReader::Typeface typeface = TextReader::Typeface::Sans;
@@ -415,6 +417,9 @@ void drawHome() {
     const char* name = strrchr(saved.path, '/');
     smallLabel(target, 48, 176, 432, resumable ? (name ? name + 1 : saved.path)
                                             : uiText(strings::Text::NoResume));
+    if (positionSave == PositionSave::Pending) {
+      smallLabel(target, 48, 204, 432, uiText(strings::Text::PositionError));
+    }
   }
   drawChrome(Screen::Home);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
@@ -426,6 +431,9 @@ void drawLibrary() {
   auto target = canvas();
   screenTitle(target, uiText(strings::Text::Library));
   smallLabel(target, 28, 96, 472, library.path());
+  if (positionSave == PositionSave::Pending) {
+    smallLabel(target, 28, 122, 472, uiText(strings::Text::PositionError));
+  }
   if (!library.count()) {
     label(target, 40, 170, 448, uiText(strings::Text::EmptyFolder));
     smallLabel(target, 40, 218, 448, uiText(strings::Text::AddBooks));
@@ -502,17 +510,20 @@ bool readStateWithBackup(const char* path, SavedState& state, bool* needsRewrite
 void loadState() {
   SavedState onCard{};
   bool rewrite = false;
-  if (!readStateWithBackup(STATE_PATH, onCard, &rewrite)) {
-    saved = {};
-    positionSave = PositionSave::Clean;
-    return;
-  }
+  const bool found = readStateWithBackup(STATE_PATH, onCard, &rewrite);
   // A remount after a failed close can reload an older page. Keep the
   // pending page only if the last successful save is still on the card.
   if (positionSave == PositionSave::Pending && saved.checksum == onCard.checksum &&
-      card.exists(saved.path)) return;
+      card.exists(saved.path)) {
+    if (found) return;
+    // Both checksums start at zero before the first successful save. Retry
+    // only with the same book paths and no existing record to overwrite.
+    if (!card.exists(STATE_PATH) && !card.exists("/.pagepet/state.dat.bak") &&
+        (!pendingArchive.path[0] || card.exists(pendingArchive.path))) return;
+  }
   saved = onCard;
-  positionSave = rewrite ? PositionSave::RewriteOnResume : PositionSave::Clean;
+  pendingArchive = {};
+  positionSave = found && rewrite ? PositionSave::RewriteOnResume : PositionSave::Clean;
 }
 
 void positionPath(const char* bookPath, char (&path)[48]) {
@@ -520,14 +531,18 @@ void positionPath(const char* bookPath, char (&path)[48]) {
            static_cast<unsigned long>(bookIdFor(bookPath)));
 }
 
-void archivePosition(SavedState position) {
+bool flushPositionArchive() {
+  if (!pendingArchive.path[0]) return true;
   char path[48];
-  positionPath(position.path, path);
-  position.checksum = readingStateChecksum(&position, offsetof(SavedState, checksum));
+  positionPath(pendingArchive.path, path);
+  pendingArchive.checksum = readingStateChecksum(&pendingArchive, offsetof(SavedState, checksum));
   if ((!card.exists(POSITIONS_DIR) && !card.mkdir(POSITIONS_DIR, true)) ||
-      !writeAtomic(card, path, &position, sizeof(position))) {
+      !writeAtomic(card, path, &pendingArchive, sizeof(pendingArchive))) {
     Serial.printf("[reader] could not save the previous book's position\n");
+    return false;
   }
+  pendingArchive = {};
+  return true;
 }
 
 bool readSettings(const char* path) {
@@ -594,6 +609,8 @@ void saveState(bool force = false) {
   // write from any screen without saving a footnote or migrating an unread book.
   if (positionSave != PositionSave::Pending || !cardReady || !saved.path[0]) return;
   if (!force && millis() - lastStateWriteMs < 15000) return;
+  // Continue may still be the only durable copy of the previous position.
+  if (!flushPositionArchive()) return;
   // Keep saved.checksum tied to the on-card record until the rename succeeds.
   const uint32_t previousChecksum = saved.checksum;
   saved.checksum = readingStateChecksum(&saved, offsetof(SavedState, checksum));
@@ -741,7 +758,16 @@ void openBook(const char* path) {
   const bool switching = strcmp(previous.path, absolute) != 0;
   uint32_t offset = previous.characterOffset;
   uint32_t spine = previous.spine;
-  if (switching) {
+  if (switching && strcmp(pendingArchive.path, absolute) == 0) {
+    offset = pendingArchive.characterOffset;
+    spine = pendingArchive.spine;
+  } else if (switching) {
+    // Make room before opening a third book. A failed open or render must
+    // leave both positions available for Retry or a return to reading.
+    if (!flushPositionArchive()) {
+      showError(uiText(strings::Text::PositionError), absolute);
+      return;
+    }
     char path[48];
     positionPath(absolute, path);
     SavedState position{};
@@ -767,8 +793,8 @@ void openBook(const char* path) {
     showError(uiText(strings::Text::PageError), failedPath);
     return;
   }
-  // Keep the previous book's position before replacing the Continue record.
-  if (switching && previous.path[0]) archivePosition(previous);
+  // The new page is visible now, so the previous book can take the spare slot.
+  if (switching) pendingArchive = previous;
   petRenderedPage();
   const uint32_t pathId = bookIdFor(absolute);
   if (lastBookPath != pathId || lastBookFingerprint != reader.fingerprint()) {

@@ -62,6 +62,8 @@ With the card removed, press Confirm twice on the reading or library error scree
 
 Turn a page within 15 seconds of opening a book, remove the card and press Back. Reinsert the same card and retry until Library opens. Sleep from Library, wake and resume. Check that the last displayed page survived. Repeat with a return to Home before sleep.
 
+On a disposable card with a fresh `.pagepet` directory, create an empty file named `.pagepet/positions` to block per-book saves. Read into two books, switch between them and check both positions and the warning in Library and on Home. Try a third book and verify Retry and Home. Power down with the fault still present, remove the blocking file and check that Continue reading still opens the first book at its last saved page.
+
 Check contents with more than eight entries, nested sections, a missing target, and Back without selecting a section. From a long footnote, test page turns, Back to the source page, and sleep/wake while the note is open. Check that opening either a section or a footnote does not award PagePet progress.
 
 Test every path on both controller variants. Record any difference before changing the UI or refresh mode.

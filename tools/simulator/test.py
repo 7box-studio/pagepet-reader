@@ -125,6 +125,8 @@ def test_position_writes(binary):
             key("back")
             key("down")
             assert key("ok")["book"] == "/other.txt"
+            other = key("down")
+            assert other["character"] > 0
             key("back")
             key("up")
             key("fail-writes")
@@ -137,6 +139,90 @@ def test_position_writes(binary):
             key("card-on")
             resumed = key("ok")
             assert resumed["book"] == "/book.txt" and resumed["character"] == pending["character"]
+            key("power")
+            key("power")
+            key("back")
+            key("back")
+            key("down")
+            restored = key("ok")
+            assert restored["book"] == "/other.txt" and restored["character"] == other["character"]
+        finally:
+            backend.close()
+
+
+def test_position_archive_retry(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-archive-") as folder:
+        card = Path(folder)
+        for name in ("a", "b", "c"):
+            (card / f"{name}.txt").write_text(f"Book {name}. " * 2000, encoding="utf-8")
+        record = card / ".pagepet/state.dat"
+        positions = card / ".pagepet/positions"
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(sequence):
+                for command in sequence.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            def check_book(state, name, character):
+                assert state["screen"] == "reading" and state["book"] == f"/{name}.txt"
+                assert state["character"] == character
+
+            check_book(press("ok ok"), "a", 0)
+            a = press("down")["character"]
+            press("back")
+            checkpoint = record.read_bytes()
+            # Only per-book saves fail. Continue and the book caches remain writable.
+            positions.touch()
+            check_book(press("down ok"), "b", 0)
+            assert record.read_bytes() == checkpoint
+            b = press("down down")["character"]
+            assert b > a > 0
+            press("back")
+            assert record.read_bytes() == checkpoint
+
+            # Both books can be reopened while their positions are held in RAM.
+            check_book(press("up ok"), "a", a)
+            check_book(press("back down ok"), "b", b)
+            failed = press("back down ok")
+            assert failed["screen"] == "error" and "position" in failed["error"]
+            assert press("ok")["screen"] == "error"
+            assert press("back")["screen"] == "home"
+            check_book(press("back"), "b", b)
+            assert press("back down ok")["screen"] == "error"
+            assert record.read_bytes() == checkpoint
+            positions.unlink()
+            check_book(press("ok"), "c", 0)
+            assert press("power")["sleeping"]
+            check_book(press("power back"), "c", 0)
+            for name, character in (("b", b), ("a", a)):
+                check_book(press("back up ok"), name, character)
+
+            # A failed close leaves a newer position than either file on SD.
+            # Sleep from Library must commit both books in the correct order.
+            newer_a = press("fail-writes down")["character"]
+            assert newer_a > a
+            check_book(press("back down ok"), "b", b)
+            newer_b = press("down")["character"]
+            assert newer_b > b
+            assert press("back allow-writes power")["sleeping"]
+            check_book(press("power back"), "b", newer_b)
+            check_book(press("back up ok"), "a", newer_a)
+
+            # Even the first Continue write can fail on a card with warm caches.
+            # Retry must not discard both in-memory positions in that case.
+            press("power")
+            record.unlink()
+            first = press("power fail-writes ok ok down")["character"]
+            second = press("back down ok down")["character"]
+            assert press("back down ok")["screen"] == "error"
+            assert press("ok")["screen"] == "error"
+            assert press("allow-writes ok")["book"] == "/c.txt"
+            for name, character in (("b", second), ("a", first)):
+                check_book(press("back up ok"), name, character)
         finally:
             backend.close()
 
@@ -1003,6 +1089,7 @@ def main():
         finally:
             backend.close()
     test_position_writes(binary)
+    test_position_archive_retry(binary)
     test_footnotes(binary)
     test_contents(binary)
     test_pet_calendar(binary)
