@@ -34,8 +34,7 @@ class LibraryBrowser {
   size_t rows() const { return rows_; }
 
  private:
-  Status scan(SDCardManager& card, uint32_t first, const char* focus = nullptr,
-              uint32_t* found = nullptr);
+  Status scan(SDCardManager& card, uint32_t first, const char* focus = nullptr);
   Status focusName(SDCardManager& card, const char* name);
   Status loadSelection(SDCardManager& card);
   Entry entries_[PAGE_SIZE]{};
@@ -44,4 +43,5 @@ class LibraryBrowser {
   uint32_t selection_ = 0;
   uint32_t first_ = 0;
   size_t rows_ = 0;
+  bool retryFocus_ = false;
 };

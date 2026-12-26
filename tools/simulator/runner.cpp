@@ -72,6 +72,7 @@ void emitFrame() {
             << ",\"librarySelection\":" << library.selection()
             << ",\"libraryFirst\":" << library.first()
             << ",\"libraryCount\":" << library.count()
+            << ",\"directoryPasses\":" << hostsd::directoryPasses
             << ",\"libraryRows\":[";
   for (size_t i = 0; i < library.rows(); ++i) {
     const auto* entry = library.row(i);

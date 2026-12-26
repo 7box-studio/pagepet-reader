@@ -56,6 +56,8 @@ Home → Library → Up/Down → Confirm enters folders or opens a book. Back fr
 
 Also test more than eight entries and more than fourteen books in one folder, nested Russian names, empty folders, a removed/renamed folder, card removal while crossing a list-page boundary, and resume after sleep from a nested EPUB. Check that a cold boot does not scan the entire folder tree and that repeatedly opening/closing folders does not grow heap use.
 
+Time Back from a book near the end of a large folder and from a subfolder beyond the first eight rows. Compare with the previous firmware on the same card. Repeat with the card removed just before Back. Reinsert it and press Retry. Verify the selected name and surrounding rows, including a page containing both folders and books. If the selected item was removed while the card was out, expect the first page instead.
+
 Read into a later EPUB chapter, switch to a TXT book, then restart. Check that Continue reading opens the TXT and that selecting the EPUB from the library restores its chapter and page.
 
 With the card removed, press Confirm twice on the reading or library error screen. Reinsert the same card and press Confirm again. Check that reading returns to the last page shown before the failed turn, and that the library returns to the folder and row it was loading. Check that Back returns Home while the card is still absent.

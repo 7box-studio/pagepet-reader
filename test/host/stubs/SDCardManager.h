@@ -16,6 +16,7 @@ inline int64_t writeBudget = -1;
 inline bool online = true;
 inline uint32_t sourceReads = 0;
 inline uint32_t fileOpens = 0;
+inline uint32_t directoryPasses = 0;
 }
 class FsFile {
  public:
@@ -42,7 +43,7 @@ class FsFile {
   void close() { file_.reset(); directory_ = false; children_.clear(); }
   bool isDirectory() const { return directory_; }
   uint8_t getError() const { return hostsd::online ? 0 : 1; }
-  void rewindDirectory() { next_ = 0; }
+  void rewindDirectory() { next_ = 0; ++hostsd::directoryPasses; }
   FsFile openNextFile() {
     return directory_ && next_ < children_.size() ? FsFile(children_[next_++], O_RDONLY) : FsFile{};
   }

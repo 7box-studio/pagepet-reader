@@ -71,6 +71,8 @@ Screenshots show the actual 528×792 framebuffer from the desktop simulator with
 
 Place `.txt` or `.epub` files anywhere in the microSD folder tree, for example `/Books/Author/Book.epub`, then open **Library** from Home. Extensions are case-insensitive. Folders appear first, followed by supported books in the card's directory order; hidden dot-prefixed entries and other file formats are omitted. Only eight rows of the current folder are held in memory, and crossing a list-page boundary scans that folder without indexing the whole tree. There is no 14-book limit. Back restores selection of the folder just exited; returning from reading selects that book in its containing folder.
 
+If the card becomes unavailable while leaving a book or folder, reinsert it and press **Retry**. Library finds the item by name even if its row changed. If the item was renamed or removed, Library shows the first page of the folder.
+
 Continue reading saves the full book path and restores nested books after sleep/restart. Browsing folders adds no state writes to the card. Paths are limited to 127 UTF-8 bytes, including separators; an overlong nested path reports an error instead of opening a truncated path.
 
 EPUB uses the existing FreeInkBook streaming engine. First open creates a container catalog on SD and paginates only the current chapter; later chapters are built when reached. Warm opens reuse that catalog and chapter cache. Ordinary text page turns read cached pages without ZIP decompression or XML parsing, and there is no background whole-book processing. A progress screen appears only when a cache needs building. One very long chapter can still take time on its first open.

@@ -8,8 +8,75 @@ from client import Backend, save_png
 from demo import ensure_demo
 
 
+def test_focus_retry(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-focus-") as folder:
+        card = Path(folder)
+        books = card / "Проза"
+        books.mkdir()
+        for i in range(9):
+            (card / f"Folder-{i}").mkdir()
+        for i in range(15):
+            (books / f"T{i:02}.txt").write_text("Other book.")
+        book = books / "Январь.txt"
+        book.write_text("Пробная книга. " * 300)
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(sequence):
+                for command in sequence.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            def check_focus(state, path, name, index):
+                assert state["screen"] == "library" and state["libraryPath"] == path
+                assert state["librarySelection"] == index and state["libraryFirst"] == index // 8 * 8
+                assert state["libraryRows"][index % 8]["name"] == name
+
+            assert press("ok up ok up ok")["book"] == "/Проза/Январь.txt"
+            assert press("card-off back ok ok")["screen"] == "error"
+            # The card can remount while the containing folder is still unavailable.
+            moved = books.rename(card / "Moved")
+            assert press("card-on ok")["screen"] == "error"
+            moved.rename(books)
+            # An added book shifts the selection to the next page during the outage.
+            (books / "Earlier.txt").write_text("New book.")
+            restored = press("ok")
+            check_focus(restored, "/Проза", book.name, 16)
+            assert press("ok")["book"] == "/Проза/Январь.txt"
+            returned = press("back")
+            check_focus(returned, "/Проза", book.name, 16)
+            assert returned["directoryPasses"] - restored["directoryPasses"] == 2
+
+            # The same recovery applies to the folder just exited.
+            assert press("card-off back ok")["screen"] == "error"
+            (card / "Another").mkdir()
+            for i in range(12):
+                (card / f"Book-{i:02}.txt").write_text("Root book.")
+            parent = press("card-on ok")
+            check_focus(parent, "/", books.name, 10)
+            assert parent["directoryPasses"] - returned["directoryPasses"] == 2
+            assert parent["libraryCount"] == 23
+            assert [entry["name"] for entry in parent["libraryRows"]] == [
+                "Folder-7", "Folder-8", "Проза", "Book-00.txt", "Book-01.txt",
+                "Book-02.txt", "Book-03.txt", "Book-04.txt"]
+
+            # With no match, show the first page, not the last window scanned.
+            assert press("ok up ok card-off back")["screen"] == "error"
+            book.unlink()
+            check_focus(press("card-on ok"), "/Проза", "Earlier.txt", 0)
+
+            # Cancelling a failed return must also cancel its pending selection.
+            assert press("card-off back back")["screen"] == "home"
+            check_focus(press("card-on ok"), "/", "Another", 0)
+        finally:
+            backend.close()
+
+
 def main():
     binary = Path(".cache/simulator/pagepet-simulator").resolve()
+    test_focus_retry(binary)
     with tempfile.TemporaryDirectory(prefix="pagepet-folders-") as folder:
         card = Path(folder)
         nested = card / "A/Проза"
