@@ -66,6 +66,8 @@ Turn a page within 15 seconds of opening a book, remove the card and press Back.
 
 On a disposable card with a fresh `.pagepet` directory, create an empty file named `.pagepet/positions` to block per-book saves. Read into two books, switch between them and check both positions and the warning in Library and on Home. Try a third book and verify Retry and Home. Power down with the fault still present, remove the blocking file and check that Continue reading still opens the first book at its last saved page.
 
+On a test card, copy `state.dat`, `settings.dat` and `pet.dat` to their respective `.dat.bak` files with the device off. Truncate the originals. Verify the saved page, language and PagePet progress after boot. Interrupt the next save and verify recovery again. After a successful save, check that the updated record loads without a backup. Repeat for a book under `.pagepet/positions/` by switching between two books.
+
 Check contents with more than eight entries, nested sections, a missing target, and Back without selecting a section. From a long footnote, test page turns, Back to the source page, and sleep/wake while the note is open. Check that opening either a section or a footnote does not award PagePet progress.
 
 Test every path on both controller variants. Record any difference before changing the UI or refresh mode.

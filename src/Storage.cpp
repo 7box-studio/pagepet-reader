@@ -139,7 +139,7 @@ bool SdCache::endWrite() {
   return renamed;
 }
 
-bool writeAtomic(SDCardManager& card, const char* path, const void* data, size_t size) {
+bool writeAtomic(SDCardManager& card, const char* path, const void* data, size_t size, CheckRecord check) {
   char temp[96];
   char backup[96];
   const int n = snprintf(temp, sizeof(temp), "%s.part", path);
@@ -152,13 +152,18 @@ bool writeAtomic(SDCardManager& card, const char* path, const void* data, size_t
   const bool okay = file.write(static_cast<const uint8_t*>(data), size) == size && file.sync();
   file.close();
   if (!okay) return false;
-  const bool hadPrevious = card.exists(path);
-  if (hadPrevious) {
-    if (card.exists(backup) && !card.remove(backup)) return false;
-    if (!card.rename(path, backup)) return false;
+  bool rotate = card.exists(path);
+  if (rotate && card.exists(backup)) {
+    // The backup may be the only readable copy. Keep it until the new
+    // primary is in place, and leave both files alone on a read error.
+    const auto status = check(path);
+    if (status == RecordStatus::IoError) return false;
+    rotate = status == RecordStatus::Valid;
+    if (!card.remove(rotate ? backup : path)) return false;
   }
+  if (rotate && !card.rename(path, backup)) return false;
   if (!card.rename(temp, path)) {
-    if (hadPrevious) card.rename(backup, path);
+    if (rotate) card.rename(backup, path);
     return false;
   }
   if (card.exists(backup)) card.remove(backup);

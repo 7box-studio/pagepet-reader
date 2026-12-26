@@ -150,6 +150,85 @@ def test_position_writes(binary):
             backend.close()
 
 
+def test_interrupted_recovery(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-recovery-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("A page of text. " * 1000, encoding="utf-8")
+        seed_pet(card, 251)
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(sequence):
+                for command in sequence.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            # Save a non-default language, page and companion journal.
+            assert press("up ok ok down ok back down ok ok")["screen"] == "reading"
+            page = press("down")["character"]
+            assert page > 0 and press("power")["sleeping"]
+            position = card / ".pagepet/state.dat"
+            backup = position.with_suffix(".dat.bak")
+            records = (position, card / ".pagepet/settings.dat", card / ".pagepet/pet.dat")
+            originals = {record: record.read_bytes() for record in records}
+            for record, data in originals.items():
+                record.with_suffix(".dat.bak").write_bytes(data)
+                record.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+            state = press("power")
+            assert state["language"] == 1 and state["petPages"] == 251
+            assert press("fail-part-rename back")["character"] == page
+            assert backup.read_bytes() == originals[position]
+            assert press("advance down back back")["petPages"] == 252
+            assert press("up ok ok down ok")["screen"] == "language"
+            for record, data in originals.items():
+                assert record.with_suffix(".dat.part").is_file()
+                assert record.with_suffix(".dat.bak").read_bytes() == data
+
+            # Wake from the last complete records, ignoring the uncommitted files.
+            assert press("power")["sleeping"]
+            state = press("power")
+            assert state["language"] == 1 and state["petPages"] == 251
+            assert press("back")["character"] == page
+            assert position.read_bytes() == originals[position] and not backup.exists()
+
+            # A good primary takes precedence over a stale backup on rollback.
+            backup.write_bytes(b"stale")
+            later = press("fail-part-rename advance down")["character"]
+            assert later > page and position.read_bytes() == originals[position]
+            assert press("allow-part-rename power")["sleeping"]
+            assert press("power back")["character"] == later
+
+            # An unreadable primary is not proof of corruption. Leave both
+            # entries alone until the storage problem is resolved.
+            position.rename(backup)
+            position.mkdir()
+            current = backup.read_bytes()
+            last = press("advance down")["character"]
+            assert last > later and position.is_dir() and backup.read_bytes() == current
+            position.rmdir()
+            assert press("power power back")["character"] == last
+
+            # Repeat the failure for a per-book save during a warm switch.
+            (card / "other.txt").write_text("Another book.")
+            assert press("back down ok")["book"] == "/other.txt"
+            archive, = (card / ".pagepet/positions").glob("*.dat")
+            archived = archive.read_bytes()
+            archive_backup = archive.with_suffix(".dat.bak")
+            archive.rename(archive_backup)
+            archive.write_bytes(b"truncated")
+            assert press("back up ok")["character"] == last
+            newest = press("down")["character"]
+            assert newest > last
+            assert press("back down fail-part-rename ok")["book"] == "/other.txt"
+            assert archive_backup.read_bytes() == archived
+            assert press("allow-part-rename power power back")["book"] == "/other.txt"
+            assert press("back up ok")["character"] == newest
+        finally:
+            backend.close()
+
+
 def test_position_archive_retry(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-archive-") as folder:
         card = Path(folder)
@@ -1089,6 +1168,7 @@ def main():
         finally:
             backend.close()
     test_position_writes(binary)
+    test_interrupted_recovery(binary)
     test_position_archive_retry(binary)
     test_footnotes(binary)
     test_contents(binary)

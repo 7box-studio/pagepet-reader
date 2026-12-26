@@ -489,22 +489,37 @@ void openLibrary() {
   else showLibraryError(status);
 }
 
-bool readState(const char* path, SavedState& state, bool* legacy = nullptr) {
+template <size_t Capacity, typename Decode>
+RecordStatus readRecord(const char* path, Decode decode) {
   FsFile file = card.open(path, O_RDONLY);
-  uint8_t bytes[sizeof(SavedState)];
-  if (!file || file.size() > sizeof(bytes)) return false;
-  const size_t size = file.size();
-  if (file.read(bytes, size) != static_cast<int32_t>(size) || !decodeReadingState(bytes, size, &state)) return false;
-  if (legacy) *legacy = size != sizeof(state);
-  return true;
+  if (!file || file.isDirectory()) return RecordStatus::IoError;
+  const auto size = file.size();
+  if (file.getError()) return RecordStatus::IoError;
+  if (size > Capacity) return RecordStatus::Invalid;
+  uint8_t bytes[Capacity];
+  if (file.read(bytes, size) != static_cast<int32_t>(size) || file.getError()) return RecordStatus::IoError;
+  return decode(bytes, size) ? RecordStatus::Valid : RecordStatus::Invalid;
+}
+
+RecordStatus readState(const char* path, SavedState& state, bool* legacy = nullptr) {
+  return readRecord<sizeof(SavedState)>(path, [&](const uint8_t* bytes, size_t size) {
+    if (!decodeReadingState(bytes, size, &state)) return false;
+    if (legacy) *legacy = size != sizeof(state);
+    return true;
+  });
+}
+
+RecordStatus checkState(const char* path) {
+  SavedState state{};
+  return readState(path, state);
 }
 
 bool readStateWithBackup(const char* path, SavedState& state, bool* needsRewrite = nullptr) {
-  if (readState(path, state, needsRewrite)) return true;
+  if (readState(path, state, needsRewrite) == RecordStatus::Valid) return true;
   if (needsRewrite) *needsRewrite = true;
   char backup[64];
   const int n = snprintf(backup, sizeof(backup), "%s.bak", path);
-  return n > 0 && static_cast<size_t>(n) < sizeof(backup) && readState(backup, state);
+  return n > 0 && static_cast<size_t>(n) < sizeof(backup) && readState(backup, state) == RecordStatus::Valid;
 }
 
 void loadState() {
@@ -537,7 +552,7 @@ bool flushPositionArchive() {
   positionPath(pendingArchive.path, path);
   pendingArchive.checksum = readingStateChecksum(&pendingArchive, offsetof(SavedState, checksum));
   if ((!card.exists(POSITIONS_DIR) && !card.mkdir(POSITIONS_DIR, true)) ||
-      !writeAtomic(card, path, &pendingArchive, sizeof(pendingArchive))) {
+      !writeAtomic(card, path, &pendingArchive, sizeof(pendingArchive), checkState)) {
     Serial.printf("[reader] could not save the previous book's position\n");
     return false;
   }
@@ -545,34 +560,45 @@ bool flushPositionArchive() {
   return true;
 }
 
-bool readSettings(const char* path) {
-  FsFile file = card.open(path, O_RDONLY);
-  if (!file) return false;
-  SavedSettings candidate{};
-  if (file.size() == sizeof(candidate)) {
-    if (file.read(&candidate, sizeof(candidate)) != sizeof(candidate) ||
-        candidate.version != SETTINGS_VERSION ||
+bool decodeSettings(const uint8_t* bytes, size_t size, SavedSettings& candidate) {
+  if (size == sizeof(candidate)) {
+    memcpy(&candidate, bytes, size);
+    if (candidate.version != SETTINGS_VERSION ||
         candidate.checksum != checksum(&candidate, offsetof(SavedSettings, checksum))) return false;
   } else {
     struct LegacySettings { uint32_t magic, version, language, textSize, checksum; } legacy{};
-    if (file.size() != sizeof(legacy) || file.read(&legacy, sizeof(legacy)) != sizeof(legacy) ||
-        legacy.version != 2 || legacy.checksum != checksum(&legacy, offsetof(LegacySettings, checksum))) return false;
+    if (size != sizeof(legacy)) return false;
+    memcpy(&legacy, bytes, size);
+    if (legacy.version != 2 || legacy.checksum != checksum(&legacy, offsetof(LegacySettings, checksum))) return false;
+    candidate = {};
     candidate.magic = legacy.magic;
     candidate.language = legacy.language;
     candidate.textSize = legacy.textSize;
   }
-  if (candidate.magic != SETTINGS_MAGIC || candidate.language > 1 ||
-      candidate.textSize >= TEXT_SIZE_COUNT ||
-      candidate.typeface >= static_cast<uint32_t>(TextReader::Typeface::Count)) return false;
+  return candidate.magic == SETTINGS_MAGIC && candidate.language <= 1 &&
+         candidate.textSize < TEXT_SIZE_COUNT &&
+         candidate.typeface < static_cast<uint32_t>(TextReader::Typeface::Count);
+}
+
+RecordStatus readSettings(const char* path, SavedSettings& candidate) {
+  return readRecord<sizeof(SavedSettings)>(path, [&](const uint8_t* bytes, size_t size) {
+    return decodeSettings(bytes, size, candidate);
+  });
+}
+
+RecordStatus checkSettings(const char* path) {
+  SavedSettings candidate{};
+  return readSettings(path, candidate);
+}
+
+void loadSettings() {
+  SavedSettings candidate{};
+  if (readSettings(SETTINGS_PATH, candidate) != RecordStatus::Valid &&
+      readSettings("/.pagepet/settings.dat.bak", candidate) != RecordStatus::Valid) return;
   language = static_cast<strings::Language>(candidate.language);
   textSize = static_cast<TextReader::TextSize>(candidate.textSize);
   typeface = static_cast<TextReader::Typeface>(candidate.typeface);
   readingStyleUnsaved = false;
-  return true;
-}
-
-void loadSettings() {
-  if (!readSettings(SETTINGS_PATH)) readSettings("/.pagepet/settings.dat.bak");
 }
 
 bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSize, TextReader::Typeface newTypeface) {
@@ -584,7 +610,7 @@ bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSiz
   value.textSize = static_cast<uint32_t>(newTextSize);
   value.typeface = static_cast<uint32_t>(newTypeface);
   value.checksum = checksum(&value, offsetof(SavedSettings, checksum));
-  if (!writeAtomic(card, SETTINGS_PATH, &value, sizeof(value))) return false;
+  if (!writeAtomic(card, SETTINGS_PATH, &value, sizeof(value), checkSettings)) return false;
   language = newLanguage;
   textSize = newTextSize;
   typeface = newTypeface;
@@ -614,7 +640,7 @@ void saveState(bool force = false) {
   // Keep saved.checksum tied to the on-card record until the rename succeeds.
   const uint32_t previousChecksum = saved.checksum;
   saved.checksum = readingStateChecksum(&saved, offsetof(SavedState, checksum));
-  if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved))) {
+  if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved), checkState)) {
     positionSave = PositionSave::Clean;
     lastStateWriteMs = millis();
   } else {
@@ -622,15 +648,10 @@ void saveState(bool force = false) {
   }
 }
 
-bool readPet(const char* path) {
-  uint8_t bytes[PET_BYTES];
-  FsFile file = card.open(path, O_RDONLY);
-  if (!file) return false;
-  const size_t size = file.size();
-  if ((size != PET_BASE_BYTES && size != PET_LEGACY_JOURNAL_BYTES &&
-       size != PET_GOAL_JOURNAL_BYTES && size != PET_OUTFIT_BYTES &&
-       size != PET_SHELF_BYTES && size != PET_BYTES) ||
-      file.read(bytes, size) != static_cast<int32_t>(size)) return false;
+bool decodePet(const uint8_t* bytes, size_t size, bool apply) {
+  if (size != PET_BASE_BYTES && size != PET_LEGACY_JOURNAL_BYTES &&
+      size != PET_GOAL_JOURNAL_BYTES && size != PET_OUTFIT_BYTES &&
+      size != PET_SHELF_BYTES && size != PET_BYTES) return false;
   uint32_t journal[14]{};
   DailyGoal storedGoal;
   if (size != PET_BASE_BYTES) {
@@ -646,7 +667,10 @@ bool readPet(const char* path) {
     }
   }
   if (journal[8] > petProgress::bookmarkCost) return false;
-  if (!pet.decode(bytes, PET_BASE_BYTES)) return false;
+  companion::CompanionState candidate{};
+  if (!companion::decodeState(bytes, PET_BASE_BYTES, candidate)) return false;
+  if (!apply) return true;
+  pet.setState(candidate);
   petHistory = static_cast<uint64_t>(journal[1]) << 32 | journal[0];
   if (size == PET_BASE_BYTES && pet.state().last_qualified_day >= 0 && pet.state().streak_days) {
     const unsigned days = pet.state().streak_days > 64 ? 64 : pet.state().streak_days;
@@ -670,8 +694,17 @@ bool readPet(const char* path) {
   return true;
 }
 
+RecordStatus readPet(const char* path, bool apply) {
+  return readRecord<PET_BYTES>(path, [apply](const uint8_t* bytes, size_t size) {
+    return decodePet(bytes, size, apply);
+  });
+}
+
+RecordStatus checkPet(const char* path) { return readPet(path, false); }
+
 void loadPet() {
-  if (readPet(PET_PATH) || readPet("/.pagepet/pet.dat.bak")) return;
+  if (readPet(PET_PATH, true) == RecordStatus::Valid ||
+      readPet("/.pagepet/pet.dat.bak", true) == RecordStatus::Valid) return;
   // A different/empty card must not inherit the previous card's progress.
   pet.setState({});
   petHistory = bestPetStreak = equippedAccessories = seenAccessories = legacyRewards = 0;
@@ -698,7 +731,7 @@ bool savePet() {
   memcpy(bytes + PET_BASE_BYTES, journal, sizeof(journal));
   const uint32_t crc = checksum(bytes, PET_BYTES - sizeof(uint32_t));
   memcpy(bytes + PET_BYTES - sizeof(crc), &crc, sizeof(crc));
-  if (!writeAtomic(card, PET_PATH, bytes, sizeof(bytes))) return false;
+  if (!writeAtomic(card, PET_PATH, bytes, sizeof(bytes), checkPet)) return false;
   pet.markFlushed();
   petJournalDirty = false;
   return true;

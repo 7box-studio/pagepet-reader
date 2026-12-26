@@ -45,4 +45,7 @@ class SdCache final : public freeink::book::CacheStorage {
 };
 
 uint32_t bookIdFor(const char* path);
-bool writeAtomic(SDCardManager& card, const char* path, const void* data, size_t size);
+enum class RecordStatus { Valid, Invalid, IoError };
+// Only called when both the primary and its backup exist. Must not apply the record.
+using CheckRecord = RecordStatus (*)(const char* path);
+bool writeAtomic(SDCardManager& card, const char* path, const void* data, size_t size, CheckRecord check);

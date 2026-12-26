@@ -13,6 +13,7 @@
 namespace hostsd {
 inline std::filesystem::path root;
 inline int64_t writeBudget = -1;
+inline bool failPartRename = false;
 inline bool online = true;
 inline uint32_t sourceReads = 0;
 inline uint32_t fileOpens = 0;
@@ -99,6 +100,7 @@ class SDCardManager {
   bool remove(const char* path) { return hostsd::online && std::filesystem::remove(resolve(path)); }
   bool rename(const char* from, const char* to) {
     if (!hostsd::online) return false;
+    if (hostsd::failPartRename && std::filesystem::path(from).extension() == ".part") return false;
     std::error_code error;
     std::filesystem::rename(resolve(from), resolve(to), error);
     return !error;

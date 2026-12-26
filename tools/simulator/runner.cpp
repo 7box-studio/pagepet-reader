@@ -170,6 +170,8 @@ int main(int argc, char** argv) {
     else if (command == "card-on") hostsd::online = true;
     else if (command == "fail-writes") hostsd::writeBudget = 0;
     else if (command == "allow-writes") hostsd::writeBudget = -1;
+    else if (command == "fail-part-rename") hostsd::failPartRename = true;
+    else if (command == "allow-part-rename") hostsd::failPartRename = false;
     else if (command == "advance") hostMillis += 30000;
     else if (command.rfind("clock ", 0) == 0) {
       setenv("PAGEPET_SIM_CLOCK", command.c_str() + 6, 1);
