@@ -80,6 +80,7 @@ Set the daily goal to three pages and restart. Check that the current day still 
 
 ## PagePet on X3
 
+- Read one credited page, remove the card and try another turn. Retry twice, reinsert the same card and retry again. Verify the page and XP count after sleep. Repeat with Back instead of a turn, both before the first journal save and with an existing journal. On a separate run, insert a test card with a different journal and verify that its own progress loads.
 - Compare ordinary cached turns before and after the update on the same book. Check the single refresh per turn, heap and largest free block. Leave the dragon visible for five minutes and check that it never refreshes on a timer.
 - Check idle, reading, happy and welcome poses with both types of glasses and all four accessory slots occupied. Check the night scene after reading at 22:00. Try pages 249/250 and 3,499/3,500 for accessories and 299/300, 599/600 and 899/900 for furniture. Look for ghosting after returning to the book.
 - Start with a copy of an old journal. Check the outfit, record and new reward preview after restart. Complete seven goals, skip one day, then meet the next goal. Check the ring and streak after sleep. Repeat with two missed days and an unset clock.

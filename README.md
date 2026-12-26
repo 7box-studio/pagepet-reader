@@ -91,6 +91,8 @@ The small-memory profile uses a 112 KiB temporary build buffer, a catalog capped
 
 ## PagePet
 
+If the card disconnects during reading, reinsert it and press **Retry** before sleep. PagePet keeps recent progress in memory and retries the save if the journal on the card still matches the last one it loaded or saved. Before the first journal save, it checks the Continue reading record instead. If the journal changed, PagePet loads the version on the card.
+
 Open **PagePet → Reading calendar** to see this month. The default goal is five credited forward page turns. Select **Daily goal** to choose from 1 to 50 pages. The change is saved on the microSD card and takes effect on the next local day. PagePet credits a turn after spending 15 seconds to 5 minutes on the preceding page. Each completed goal counts as one day in the streak. You have until the end of the next day to continue it.
 
 Use the side buttons to browse back to the earliest month with a saved goal completion and forward to the current month. The calendar keeps completion marks in a 64-day window ending on the most recent completed day. Use the front Left/Right buttons to select Clock or Daily goal.

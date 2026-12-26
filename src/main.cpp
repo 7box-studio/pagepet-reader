@@ -35,6 +35,7 @@ namespace ui = freeink::ui;
 constexpr char STATE_PATH[] = "/.pagepet/state.dat";
 constexpr char POSITIONS_DIR[] = "/.pagepet/positions";
 constexpr char PET_PATH[] = "/.pagepet/pet.dat";
+constexpr char PET_BACKUP_PATH[] = "/.pagepet/pet.dat.bak";
 constexpr char SETTINGS_PATH[] = "/.pagepet/settings.dat";
 constexpr uint32_t STATE_MAGIC = READING_STATE_MAGIC;
 constexpr uint32_t STATE_VERSION = READING_STATE_VERSION;
@@ -88,6 +89,9 @@ uint64_t petHistory = 0;
 unsigned bestPetStreak = 0;
 uint32_t equippedAccessories = 0;
 bool petJournalDirty = false;
+// Identify the last journal loaded or committed, including older formats.
+size_t petRecordSize = 0;
+uint32_t petRecordChecksum = 0;
 constexpr uint16_t MAX_DAILY_GOAL = 50;
 struct DailyGoal {
   uint16_t before = companion::CompanionEngine::kDefaultDailyGoal;
@@ -522,23 +526,26 @@ bool readStateWithBackup(const char* path, SavedState& state, bool* needsRewrite
   return n > 0 && static_cast<size_t>(n) < sizeof(backup) && readState(backup, state) == RecordStatus::Valid;
 }
 
-void loadState() {
+// Return whether Continue matches the last saved position. Before the first
+// pet save, this is the only record linking pending progress to the card.
+bool loadState() {
   SavedState onCard{};
   bool rewrite = false;
   const bool found = readStateWithBackup(STATE_PATH, onCard, &rewrite);
+  const bool matches = saved.path[0] && saved.checksum == onCard.checksum;
   // A remount after a failed close can reload an older page. Keep the
   // pending page only if the last successful save is still on the card.
-  if (positionSave == PositionSave::Pending && saved.checksum == onCard.checksum &&
-      card.exists(saved.path)) {
-    if (found) return;
+  if (positionSave == PositionSave::Pending && matches && card.exists(saved.path)) {
+    if (found) return true;
     // Both checksums start at zero before the first successful save. Retry
     // only with the same book paths and no existing record to overwrite.
     if (!card.exists(STATE_PATH) && !card.exists("/.pagepet/state.dat.bak") &&
-        (!pendingArchive.path[0] || card.exists(pendingArchive.path))) return;
+        (!pendingArchive.path[0] || card.exists(pendingArchive.path))) return false;
   }
   saved = onCard;
   pendingArchive = {};
   positionSave = found && rewrite ? PositionSave::RewriteOnResume : PositionSave::Clean;
+  return found && matches;
 }
 
 void positionPath(const char* bookPath, char (&path)[48]) {
@@ -648,15 +655,19 @@ void saveState(bool force = false) {
   }
 }
 
+bool petSavePending() { return pet.dirty() || petJournalDirty; }
+
 bool decodePet(const uint8_t* bytes, size_t size, bool apply) {
   if (size != PET_BASE_BYTES && size != PET_LEGACY_JOURNAL_BYTES &&
       size != PET_GOAL_JOURNAL_BYTES && size != PET_OUTFIT_BYTES &&
       size != PET_SHELF_BYTES && size != PET_BYTES) return false;
   uint32_t journal[14]{};
   DailyGoal storedGoal;
-  if (size != PET_BASE_BYTES) {
+  uint32_t crc;
+  if (size == PET_BASE_BYTES) {
+    crc = checksum(bytes, size);
+  } else {
     const size_t payload = size - sizeof(uint32_t);
-    uint32_t crc;
     memcpy(&crc, bytes + payload, sizeof(crc));
     if (crc != checksum(bytes, payload)) return false;
     memcpy(journal, bytes + PET_BASE_BYTES, payload - PET_BASE_BYTES);
@@ -670,6 +681,10 @@ bool decodePet(const uint8_t* bytes, size_t size, bool apply) {
   companion::CompanionState candidate{};
   if (!companion::decodeState(bytes, PET_BASE_BYTES, candidate)) return false;
   if (!apply) return true;
+  // A retry can read an older copy of the progress still held in RAM.
+  if (petSavePending() && size == petRecordSize && crc == petRecordChecksum) return true;
+  petRecordSize = size;
+  petRecordChecksum = crc;
   pet.setState(candidate);
   petHistory = static_cast<uint64_t>(journal[1]) << 32 | journal[0];
   if (size == PET_BASE_BYTES && pet.state().last_qualified_day >= 0 && pet.state().streak_days) {
@@ -702,10 +717,13 @@ RecordStatus readPet(const char* path, bool apply) {
 
 RecordStatus checkPet(const char* path) { return readPet(path, false); }
 
-void loadPet() {
+void loadPet(bool sameReadingRecord) {
   if (readPet(PET_PATH, true) == RecordStatus::Valid ||
-      readPet("/.pagepet/pet.dat.bak", true) == RecordStatus::Valid) return;
+      readPet(PET_BACKUP_PATH, true) == RecordStatus::Valid) return;
+  if (petSavePending() && !petRecordSize && sameReadingRecord &&
+      !card.exists(PET_PATH) && !card.exists(PET_BACKUP_PATH)) return;
   // A different/empty card must not inherit the previous card's progress.
+  petRecordSize = petRecordChecksum = 0;
   pet.setState({});
   petHistory = bestPetStreak = equippedAccessories = seenAccessories = legacyRewards = 0;
   lastBookPath = lastBookFingerprint = shelfCount = 0;
@@ -715,7 +733,7 @@ void loadPet() {
 }
 
 bool savePet() {
-  if (!pet.dirty() && !petJournalDirty) return true;
+  if (!petSavePending()) return true;
   if (!cardReady) return false;
   uint8_t bytes[PET_BYTES];
   if (!pet.encode(bytes, PET_BASE_BYTES)) return false;
@@ -732,6 +750,8 @@ bool savePet() {
   const uint32_t crc = checksum(bytes, PET_BYTES - sizeof(uint32_t));
   memcpy(bytes + PET_BYTES - sizeof(crc), &crc, sizeof(crc));
   if (!writeAtomic(card, PET_PATH, bytes, sizeof(bytes), checkPet)) return false;
+  petRecordSize = sizeof(bytes);
+  petRecordChecksum = crc;
   pet.markFlushed();
   petJournalDirty = false;
   return true;
@@ -775,8 +795,9 @@ bool mountCard() {
     return false;
   }
   loadSettings();
-  loadState();
-  loadPet();
+  const bool sameReadingRecord = loadState();
+  loadPet(sameReadingRecord);
+  savePet();  // Retry a pending journal without blocking reading.
   selection = canResume() ? ResumeItem : LibraryItem;
   return true;
 }

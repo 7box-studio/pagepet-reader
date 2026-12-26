@@ -627,6 +627,75 @@ def seed_pet(card, pages, *, legacy=False, seen=0, outfit=0, best=0):
     record.write_bytes(raw + struct.pack("<I", checksum))
 
 
+def test_pet_card_retry(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-pet-retry-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("A long story about a dragon. " * 1500)
+        seed_pet(card, 245)
+        journal = card / ".pagepet/pet.dat"
+        original = journal.read_bytes()
+        backend = Backend(binary, card, env=dict(os.environ, PAGEPET_SIM_CLOCK="2028-04-05T12:00"))
+        try:
+            backend.ready()
+
+            def press(sequence):
+                for command in sequence.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            def progress(state):
+                return tuple(state[field] for field in (
+                    "petPages", "petXP", "petDayPages", "petStreak", "petBestStreak",
+                    "petHistory", "petBookmark", "petUnlocked", "petFresh"))
+
+            # A single page earns a reward and completes the day just as writes fail.
+            assert press("ok ok")["screen"] == "reading"
+            for _ in range(4):
+                press("advance down")
+            earned = press("fail-writes advance down")
+            assert progress(earned) == (250, 2501, 5, 1, 1, "1", 1, 1, 1)
+            assert journal.read_bytes() == original
+            assert press("card-off back ok ok")["screen"] == "error"
+            recovered = press("card-on ok")
+            assert recovered["screen"] == "library" and progress(recovered) == progress(earned)
+            assert journal.read_bytes() == original
+            assert progress(press("allow-writes power power")) == progress(earned)
+
+            # A matching backup is also a valid checkpoint. Retry the pending
+            # save immediately, without counting the restored page again.
+            pending = press("back advance down")
+            assert pending["petPages"] == 251
+            assert press("card-off down")["screen"] == "error"
+            journal.rename(journal.with_suffix(".dat.bak"))
+            restored = press("card-on ok")
+            assert restored["screen"] == "reading" and progress(restored) == progress(pending)
+            assert struct.unpack_from("<I", journal.read_bytes(), 8)[0] == 251
+            assert press("down")["petPages"] == 251
+            assert press("advance down card-off down")["screen"] == "error"
+            assert press("card-on ok")["petPages"] == 252
+            assert struct.unpack_from("<I", journal.read_bytes(), 8)[0] == 252
+
+            # A changed journal wins even when the book and Continue record match.
+            assert press("advance down")["petPages"] == 253
+            assert press("card-off back")["screen"] == "error"
+            seed_pet(card, 730, best=14)
+            replacement = journal.read_bytes()
+            other = press("card-on ok")
+            assert other["petPages"] == 730 and other["petBestStreak"] == 14
+            assert journal.read_bytes() == replacement
+
+            # An empty replacement card must not inherit a pending journal.
+            assert press("ok advance down")["petPages"] == 731
+            assert press("card-off back")["screen"] == "error"
+            journal.parent.rename(card / ".old")
+            empty = press("card-on ok")
+            assert empty["screen"] == "library" and empty["petPages"] == 0
+            assert not journal.exists()
+        finally:
+            backend.close()
+
+
 def test_accessory_unlocks(binary):
     order = [0, 1, 12, 4, 3, 9, 2, 13, 7, 5, 10, 6, 8, 11, 14]
     seen = 0
@@ -1053,9 +1122,10 @@ def main():
             key("card-on")
             state, _ = key("ok")
             assert state["screen"] == "reading"  # real retry/remount path
-            for field in ("book", "chapter", "page", "character"):
+            for field in ("book", "chapter", "page", "character", "petPages", "petXP", "petDayPages"):
                 assert state[field] == last_page[field], (field, state[field], last_page[field])
             assert state_file.read_bytes() != persisted
+            assert struct.unpack_from("<I", (card / ".pagepet/pet.dat").read_bytes(), 8)[0] == 1
 
             before = state["character"]
             builds = state["builds"]
@@ -1173,6 +1243,7 @@ def main():
     test_footnotes(binary)
     test_contents(binary)
     test_pet_calendar(binary)
+    test_pet_card_retry(binary)
     test_accessory_unlocks(binary)
     test_outfit(binary)
     test_old_wardrobe(binary)
