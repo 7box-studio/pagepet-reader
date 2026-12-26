@@ -77,10 +77,66 @@ def test_position_writes(binary):
             checksum = 2166136261
             for byte in legacy:
                 checksum = ((checksum ^ byte) * 16777619) & 0xffffffff
-            record.write_bytes(legacy + struct.pack("<I", checksum))
+            legacy += struct.pack("<I", checksum)
+            record.write_bytes(legacy)
+            key("power")
+            assert key("power")["sleeping"]
+            assert record.read_bytes() == legacy
             key("power")
             assert key("back")["character"] == later["character"]
             assert struct.unpack_from("<I", record.read_bytes(), 4)[0] == 2
+
+            # A failed close must remain retryable after leaving the reading screen.
+            for go_home in (False, True):
+                before = record.read_bytes()
+                pending = key("down")
+                assert pending["character"] > struct.unpack_from("<I", before, 8)[0]
+                key("fail-writes")
+                assert key("back")["screen"] == "library"
+                if go_home:
+                    assert key("back")["screen"] == "home"
+                key("allow-writes")
+                assert record.read_bytes() == before
+                assert key("power")["sleeping"]
+                assert struct.unpack_from("<I", record.read_bytes(), 8)[0] == pending["character"]
+                key("power")
+                assert key("back")["character"] == pending["character"]
+
+            # Removal during close also prevents the library from reopening.
+            # On remount, only retry against the same on-card checkpoint.
+            for replace_record in (False, True):
+                pending = key("down")
+                key("card-off")
+                assert key("back")["screen"] == "error"
+                assert key("ok")["screen"] == "error"
+                if replace_record:
+                    record.write_bytes(initial)
+                key("card-on")
+                assert key("ok")["screen"] == "library"
+                assert key("power")["sleeping"]
+                key("power")
+                expected = 0 if replace_record else pending["character"]
+                resumed = key("back")
+                assert resumed["screen"] == "reading" and resumed["character"] == expected
+
+            # If the first save after switching books fails, the previous
+            # book is still the last successful checkpoint on the card.
+            (card / "other.txt").write_text("Another book. " * 1000, encoding="utf-8")
+            key("back")
+            key("down")
+            assert key("ok")["book"] == "/other.txt"
+            key("back")
+            key("up")
+            key("fail-writes")
+            assert key("ok")["book"] == "/book.txt"
+            pending = key("down")
+            assert pending["character"] > 0
+            key("card-off")
+            assert key("down")["screen"] == "error"
+            key("allow-writes")
+            key("card-on")
+            resumed = key("ok")
+            assert resumed["book"] == "/book.txt" and resumed["character"] == pending["character"]
         finally:
             backend.close()
 

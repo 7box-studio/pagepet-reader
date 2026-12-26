@@ -244,7 +244,8 @@ Screen clockParent = Screen::Calendar;
 size_t settingsSelection = LanguageItem;
 strings::Language pendingLanguage = strings::Language::English;
 bool readingStyleUnsaved = false;
-bool positionDirty = false;
+enum class PositionSave : uint8_t { Clean, RewriteOnResume, Pending };
+PositionSave positionSave = PositionSave::Clean;
 uint32_t lastStateWriteMs = 0;
 bool wakePowerReleasePending = true;
 char errorText[64]{};
@@ -499,7 +500,19 @@ bool readStateWithBackup(const char* path, SavedState& state, bool* needsRewrite
 }
 
 void loadState() {
-  if (!readStateWithBackup(STATE_PATH, saved, &positionDirty)) saved = {};
+  SavedState onCard{};
+  bool rewrite = false;
+  if (!readStateWithBackup(STATE_PATH, onCard, &rewrite)) {
+    saved = {};
+    positionSave = PositionSave::Clean;
+    return;
+  }
+  // A remount after a failed close can reload an older page. Keep the
+  // pending page only if the last successful save is still on the card.
+  if (positionSave == PositionSave::Pending && saved.checksum == onCard.checksum &&
+      card.exists(saved.path)) return;
+  saved = onCard;
+  positionSave = rewrite ? PositionSave::RewriteOnResume : PositionSave::Clean;
 }
 
 void positionPath(const char* bookPath, char (&path)[48]) {
@@ -565,9 +578,10 @@ bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSiz
 }
 
 void rememberReadingPosition() {
-  if (saved.characterOffset == reader.characterOffset() && saved.spine == reader.spine() &&
+  if (positionSave != PositionSave::RewriteOnResume &&
+      saved.characterOffset == reader.characterOffset() && saved.spine == reader.spine() &&
       strcmp(saved.path, reader.path()) == 0) return;
-  positionDirty = true;
+  positionSave = PositionSave::Pending;
   saved.magic = STATE_MAGIC;
   saved.version = STATE_VERSION;
   saved.characterOffset = reader.characterOffset();
@@ -576,14 +590,18 @@ void rememberReadingPosition() {
 }
 
 void saveState(bool force = false) {
-  const bool inBook = screen == Screen::Reading || screen == Screen::ReadingMenu || screen == Screen::Contents ||
-                      (screen == Screen::ReadingSettings && textSettingsParent == Screen::Reading);
-  if (!positionDirty || !cardReady || !saved.path[0] || !inBook) return;
+  // Only a rendered book page becomes pending. Sleep can retry a failed
+  // write from any screen without saving a footnote or migrating an unread book.
+  if (positionSave != PositionSave::Pending || !cardReady || !saved.path[0]) return;
   if (!force && millis() - lastStateWriteMs < 15000) return;
+  // Keep saved.checksum tied to the on-card record until the rename succeeds.
+  const uint32_t previousChecksum = saved.checksum;
   saved.checksum = readingStateChecksum(&saved, offsetof(SavedState, checksum));
   if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved))) {
-    positionDirty = false;
+    positionSave = PositionSave::Clean;
     lastStateWriteMs = millis();
+  } else {
+    saved.checksum = previousChecksum;
   }
 }
 
@@ -999,7 +1017,7 @@ void closeBook() {
 }
 
 void retryError() {
-  // The last displayed page may be newer than the state reloaded on mount.
+  // A failed first save may leave no Continue record to reload.
   const SavedState position = saved;
   reader.close();
   card.shutdown();
@@ -1010,9 +1028,9 @@ void retryError() {
   if (errorIsLibrary) {
     openLibrary();
   } else {
-    if (strcmp(position.path, errorPath) == 0) {
+    if (!saved.path[0] && strcmp(position.path, errorPath) == 0) {
       saved = position;
-      positionDirty = true;
+      positionSave = PositionSave::RewriteOnResume;
     }
     openBook(errorPath);
   }

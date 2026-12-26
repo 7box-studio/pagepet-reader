@@ -60,6 +60,8 @@ Read into a later EPUB chapter, switch to a TXT book, then restart. Check that C
 
 With the card removed, press Confirm twice on the reading or library error screen. Reinsert the same card and press Confirm again. Check that reading returns to the last page shown before the failed turn, and that the library returns to the folder and row it was loading. Check that Back returns Home while the card is still absent.
 
+Turn a page within 15 seconds of opening a book, remove the card and press Back. Reinsert the same card and retry until Library opens. Sleep from Library, wake and resume. Check that the last displayed page survived. Repeat with a return to Home before sleep.
+
 Check contents with more than eight entries, nested sections, a missing target, and Back without selecting a section. From a long footnote, test page turns, Back to the source page, and sleep/wake while the note is open. Check that opening either a section or a footnote does not award PagePet progress.
 
 Test every path on both controller variants. Record any difference before changing the UI or refresh mode.
