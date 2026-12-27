@@ -168,6 +168,8 @@ int main(int argc, char** argv) {
     busy = true;
     if (command == "card-off") hostsd::online = false;
     else if (command == "card-on") hostsd::online = true;
+    else if (command.rfind("fail-read ", 0) == 0) hostsd::failedRead = hostsd::root / command.substr(10);
+    else if (command == "allow-reads") hostsd::failedRead.clear();
     else if (command == "fail-writes") hostsd::writeBudget = 0;
     else if (command == "allow-writes") hostsd::writeBudget = -1;
     else if (command == "fail-part-rename") hostsd::failPartRename = true;

@@ -235,6 +235,7 @@ enum class Screen : uint8_t {
 };
 Screen screen = Screen::Home;
 bool cardReady = false;
+strings::Text mountError = strings::Text::NoCard;
 size_t selection = LibraryItem;
 SavedState saved{};
 // One extra record lets the reader switch books during a temporary SD failure.
@@ -402,7 +403,7 @@ void drawHome() {
   auto target = canvas();
   screenTitle(target, uiText(strings::Text::Title));
   if (!cardReady) {
-    label(target, 40, 138, 448, uiText(strings::Text::NoCard));
+    label(target, 40, 138, 448, uiText(mountError));
     smallLabel(target, 40, 184, 448, uiText(strings::Text::CardRetry));
   }
   else {
@@ -496,7 +497,8 @@ void openLibrary() {
 template <size_t Capacity, typename Decode>
 RecordStatus readRecord(const char* path, Decode decode) {
   FsFile file = card.open(path, O_RDONLY);
-  if (!file || file.isDirectory()) return RecordStatus::IoError;
+  if (!file) return card.exists(path) ? RecordStatus::IoError : RecordStatus::Missing;
+  if (file.isDirectory()) return RecordStatus::IoError;
   const auto size = file.size();
   if (file.getError()) return RecordStatus::IoError;
   if (size > Capacity) return RecordStatus::Invalid;
@@ -518,34 +520,42 @@ RecordStatus checkState(const char* path) {
   return readState(path, state);
 }
 
-bool readStateWithBackup(const char* path, SavedState& state, bool* needsRewrite = nullptr) {
-  if (readState(path, state, needsRewrite) == RecordStatus::Valid) return true;
+RecordStatus readStateWithBackup(const char* path, SavedState& state, bool* needsRewrite = nullptr) {
+  const auto primary = readState(path, state, needsRewrite);
+  // A read failure says nothing about the primary's contents. Falling back
+  // to an older page here could overwrite the newer one on the next save.
+  if (primary == RecordStatus::Valid || primary == RecordStatus::IoError) return primary;
   if (needsRewrite) *needsRewrite = true;
   char backup[64];
   const int n = snprintf(backup, sizeof(backup), "%s.bak", path);
-  return n > 0 && static_cast<size_t>(n) < sizeof(backup) && readState(backup, state) == RecordStatus::Valid;
+  if (n <= 0 || static_cast<size_t>(n) >= sizeof(backup)) return RecordStatus::IoError;
+  const auto fallback = readState(backup, state);
+  return fallback == RecordStatus::Missing ? primary : fallback;
 }
 
-// Return whether Continue matches the last saved position. Before the first
-// pet save, this is the only record linking pending progress to the card.
-bool loadState() {
+// Before the first pet save, Continue is the only record linking pending
+// progress to the card. An I/O failure must leave both pending saves intact.
+enum class StateLoad { Matched, Unmatched, IoError };
+StateLoad loadState() {
   SavedState onCard{};
   bool rewrite = false;
-  const bool found = readStateWithBackup(STATE_PATH, onCard, &rewrite);
+  const auto status = readStateWithBackup(STATE_PATH, onCard, &rewrite);
+  if (status == RecordStatus::IoError) return StateLoad::IoError;
+  const bool found = status == RecordStatus::Valid;
   const bool matches = saved.path[0] && saved.checksum == onCard.checksum;
   // A remount after a failed close can reload an older page. Keep the
   // pending page only if the last successful save is still on the card.
   if (positionSave == PositionSave::Pending && matches && card.exists(saved.path)) {
-    if (found) return true;
+    if (found) return StateLoad::Matched;
     // Both checksums start at zero before the first successful save. Retry
     // only with the same book paths and no existing record to overwrite.
-    if (!card.exists(STATE_PATH) && !card.exists("/.pagepet/state.dat.bak") &&
-        (!pendingArchive.path[0] || card.exists(pendingArchive.path))) return false;
+    if (status == RecordStatus::Missing &&
+        (!pendingArchive.path[0] || card.exists(pendingArchive.path))) return StateLoad::Unmatched;
   }
   saved = onCard;
   pendingArchive = {};
   positionSave = found && rewrite ? PositionSave::RewriteOnResume : PositionSave::Clean;
-  return found && matches;
+  return found && matches ? StateLoad::Matched : StateLoad::Unmatched;
 }
 
 void positionPath(const char* bookPath, char (&path)[48]) {
@@ -788,6 +798,7 @@ void petRenderedPage() {
 }
 
 bool mountCard() {
+  mountError = strings::Text::NoCard;
   cardReady = card.begin();
   if (!cardReady) return false;
   if (!card.mkdir("/.pagepet", true) && !card.exists("/.pagepet")) {
@@ -795,8 +806,14 @@ bool mountCard() {
     return false;
   }
   loadSettings();
-  const bool sameReadingRecord = loadState();
-  loadPet(sameReadingRecord);
+  const auto state = loadState();
+  if (state == StateLoad::IoError) {
+    mountError = strings::Text::PositionReadError;
+    cardReady = false;
+    card.shutdown();
+    return false;
+  }
+  loadPet(state == StateLoad::Matched);
   savePet();  // Retry a pending journal without blocking reading.
   selection = canResume() ? ResumeItem : LibraryItem;
   return true;
@@ -825,7 +842,12 @@ void openBook(const char* path) {
     char path[48];
     positionPath(absolute, path);
     SavedState position{};
-    const bool found = readStateWithBackup(path, position) && strcmp(position.path, absolute) == 0;
+    const auto status = readStateWithBackup(path, position);
+    if (status == RecordStatus::IoError) {
+      showError(uiText(strings::Text::PositionReadError), absolute);
+      return;
+    }
+    const bool found = status == RecordStatus::Valid && strcmp(position.path, absolute) == 0;
     offset = found ? position.characterOffset : 0;
     spine = found ? position.spine : 0;
   }
@@ -1102,7 +1124,7 @@ void retryError() {
   reader.close();
   card.shutdown();
   if (!mountCard()) {
-    drawError(uiText(strings::Text::NoCard));
+    drawError(uiText(mountError));
     return;
   }
   if (errorIsLibrary) {
@@ -1545,7 +1567,10 @@ void loop() {
   }
   if (screen == Screen::Home) {
     if (!cardReady) {
-      if (input.wasReleased(InputManager::BTN_CONFIRM) && mountCard()) drawHome();
+      if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+        mountCard();
+        drawHome();
+      }
     } else if (previousReleased() || nextReleased()) {
       const bool forward = nextReleased();
       selection = forward ? (selection + 1) % HomeItemCount

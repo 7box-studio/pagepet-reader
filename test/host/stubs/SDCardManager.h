@@ -13,6 +13,7 @@
 namespace hostsd {
 inline std::filesystem::path root;
 inline int64_t writeBudget = -1;
+inline std::filesystem::path failedRead;
 inline bool failPartRename = false;
 inline bool online = true;
 inline uint32_t sourceReads = 0;
@@ -66,7 +67,7 @@ class FsFile {
   bool seekSet(uint64_t offset) { return hostsd::online && file_ && fseek(file_.get(), offset, SEEK_SET) == 0; }
   uint32_t curPosition() { return ftell(file_.get()); }
   int32_t read(void* data, uint32_t size) {
-    if (!hostsd::online || !file_) return -1;
+    if (!hostsd::online || !file_ || path_ == hostsd::failedRead) return -1;
     if (source_) ++hostsd::sourceReads;
     return fread(data, 1, size, file_.get());
   }

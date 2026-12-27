@@ -157,7 +157,7 @@ bool writeAtomic(SDCardManager& card, const char* path, const void* data, size_t
     // The backup may be the only readable copy. Keep it until the new
     // primary is in place, and leave both files alone on a read error.
     const auto status = check(path);
-    if (status == RecordStatus::IoError) return false;
+    if (status == RecordStatus::IoError || status == RecordStatus::Missing) return false;
     rotate = status == RecordStatus::Valid;
     if (!card.remove(rotate ? backup : path)) return false;
   }

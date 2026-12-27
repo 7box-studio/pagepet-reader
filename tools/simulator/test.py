@@ -229,6 +229,78 @@ def test_interrupted_recovery(binary):
             backend.close()
 
 
+def test_position_read_errors(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-position-read-") as folder:
+        card = Path(folder)
+        for name in ("a", "b"):
+            (card / f"{name}.txt").write_text(f"Book {name}. " * 2000, encoding="utf-8")
+        record = card / ".pagepet/state.dat"
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(sequence):
+                for command in sequence.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            def fail_read(path):
+                backend.send(f"fail-read {path.relative_to(card)}")
+                backend.ready()
+
+            # An older backup must not replace an unreadable primary on Retry.
+            press("ok ok")
+            first = record.read_bytes()
+            saved_page = press("down")["character"]
+            press("back ok")
+            checkpoint = record.read_bytes()
+            backup = record.with_suffix(".dat.bak")
+            backup.write_bytes(first)
+            pending = press("down")["character"]
+            assert pending > saved_page > 0
+            assert press("card-off down")["screen"] == "error"
+            fail_read(record)
+            failed = press("card-on ok ok")
+            assert failed["screen"] == "error" and "position" in failed["error"]
+            assert record.read_bytes() == checkpoint and backup.read_bytes() == first
+            assert press("allow-reads ok")["character"] == pending
+
+            # At boot, an inaccessible Continue record leaves Home on Retry.
+            # Only the backup is readable until the obstruction is removed.
+            assert press("power")["sleeping"]
+            record.rename(backup)
+            record.mkdir()
+            assert press("power ok back")["screen"] == "home"
+            record.rmdir()
+            assert press("ok")["selection"] == 0
+            assert press("back")["character"] == pending
+            assert record.is_file() and not backup.exists()
+
+            # An unreadable archive must not start the selected book at page one.
+            assert press("back down ok")["book"] == "/b.txt"
+            other = press("down")["character"]
+            press("back up")
+            current = record.read_bytes()
+            archive, = (card / ".pagepet/positions").glob("*.dat")
+            archived = archive.read_bytes()
+            for path in (archive, archive.with_suffix(".dat.bak")):
+                if path != archive:
+                    archive.rename(path)
+                fail_read(path)
+                failed = press("ok")
+                assert failed["screen"] == "error" and "position" in failed["error"]
+                assert press("ok")["screen"] == "error"
+                assert record.read_bytes() == current and path.read_bytes() == archived
+                if path == archive:
+                    assert press("back back")["character"] == other
+                    press("back up")
+            resumed = press("allow-reads ok")
+            assert resumed["book"] == "/a.txt" and resumed["character"] == pending
+        finally:
+            backend.close()
+
+
 def test_position_archive_retry(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-archive-") as folder:
         card = Path(folder)
@@ -1239,6 +1311,7 @@ def main():
             backend.close()
     test_position_writes(binary)
     test_interrupted_recovery(binary)
+    test_position_read_errors(binary)
     test_position_archive_retry(binary)
     test_footnotes(binary)
     test_contents(binary)

@@ -68,6 +68,8 @@ On a disposable card with a fresh `.pagepet` directory, create an empty file nam
 
 On a test card, copy `state.dat`, `settings.dat` and `pet.dat` to their respective `.dat.bak` files with the device off. Truncate the originals. Verify the saved page, language and PagePet progress after boot. Interrupt the next save and verify recovery again. After a successful save, check that the updated record loads without a backup. Repeat for a book under `.pagepet/positions/` by switching between two books.
 
+With the device off, rename `.pagepet/state.dat` to `state.dat.bak` on a test card and create an empty directory named `state.dat` in its place. Start the reader and check that Home reports **Could not read position** even after Retry. Remove the card, remove only the empty directory, reinsert the card and press Retry. Resume the book and verify the original page after sleep. Repeat with a per-book record in `.pagepet/positions/` and check that Back from the error still lets you resume the other book.
+
 Check contents with more than eight entries, nested sections, a missing target, and Back without selecting a section. From a long footnote, test page turns, Back to the source page, and sleep/wake while the note is open. Check that opening either a section or a footnote does not award PagePet progress.
 
 Test every path on both controller variants. Record any difference before changing the UI or refresh mode.
