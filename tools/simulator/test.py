@@ -1159,6 +1159,78 @@ def test_reactions(binary):
             backend.close()
 
 
+def test_achievements(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-achievements-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("A long story about a dragon.\n" * 4000)
+        backend = Backend(binary, card, env=dict(os.environ, PAGEPET_SIM_CLOCK="unset"))
+        try:
+            backend.ready()
+
+            def key(command):
+                backend.send(command)
+                return backend.ready()
+
+            def press(sequence):
+                for command in sequence.split():
+                    state, frame = key(command)
+                return state, frame
+
+            def visit(home):
+                assert home["screen"] == "home"
+                return press("down " * ((2 - home["selection"]) % 4) + "ok down down ok")
+
+            state, unset = press("down ok down down ok")
+            assert state["screen"] == "achievements" and state["petAchievements"] == 0
+            assert key("ok")[0]["screen"] == "pet-clock"
+            assert key("back")[1] == unset
+            state, configured = press("ok ok ok ok ok ok")
+            assert state["screen"] == "achievements" and configured != unset
+            assert key("ok")[0]["refreshes"] == state["refreshes"]
+            assert press("back ok")[1] == configured  # Keep focus on Achievements.
+            assert press("back back up ok ok")[0]["screen"] == "reading"
+
+            key("clock 2028-03-03T21:59")  # Friday
+            assert press("advance down")[0]["petAchievements"] == 0
+            key("clock 2028-03-03T22:00")
+            assert key("down")[0]["petAchievements"] == 0  # Too fast.
+            assert press("advance down")[0]["petAchievements"] == 1
+            key("clock 2028-03-04T12:00")  # Saturday
+            assert press("advance down")[0]["petAchievements"] == 5
+            state, partial = visit(press("back back")[0])
+            assert state["screen"] == "achievements" and state["petSessionPages"] == 3
+            assert state["petAchievements"] == 5 and partial != configured
+            state, no_clock = key("clock unset")
+            assert no_clock == partial  # Both clock-based awards are permanent.
+            assert key("ok")[0]["refreshes"] == state["refreshes"]
+
+            # A new session starts at zero. The marathon also works without a clock.
+            assert press("back back back")[0]["petSessionPages"] == 0
+            state, _ = press("advance down " * 99)
+            assert state["petSessionPages"] == 99 and state["petAchievements"] == 5
+            # Changing the font size keeps the session but starts a new page timer.
+            reflow, _ = press("advance ok up ok")
+            assert reflow["screen"] == "reading" and reflow["textSize"] != state["textSize"]
+            assert reflow["petSessionPages"] == 99 and reflow["petXP"] == state["petXP"]
+            assert key("down")[0]["petSessionPages"] == 99
+            assert press("advance down")[0]["petAchievements"] == 7
+            state, complete = visit(press("back back")[0])
+            assert state["screen"] == "achievements" and complete != partial
+            _, _, rows = gray_frame(complete)
+            for y in (215, 405, 595):
+                assert rows[y + 13][161] == 0  # Checkmark inside each box.
+            journal = card / ".pagepet/pet.dat"
+            record = journal.read_bytes()
+            assert len(record) == 98
+            assert visit(press("power power")[0])[1] == complete
+            assert journal.read_bytes() == record
+            journal.write_bytes(record[:38])  # Original PagePet record, before reader extensions.
+            state, frame = visit(key("restart")[0])
+            assert state["petAchievements"] == 7 and frame == complete
+        finally:
+            backend.close()
+
+
 def test_bookmark(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-bookmark-") as folder:
         card = Path(folder)
@@ -1567,6 +1639,7 @@ def main():
     test_old_wardrobe(binary)
     test_nook(binary)
     test_reactions(binary)
+    test_achievements(binary)
     test_bookmark(binary)
     test_finished_shelf(binary)
     print("Simulator application checks passed: EPUB/TXT, buttons, battery, settings, resume, sleep, SD retry, PagePet calendar, streak, rewards, streak bookmarks and finished books.")

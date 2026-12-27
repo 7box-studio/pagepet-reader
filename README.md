@@ -35,12 +35,13 @@ The measurement procedure for future hardware runs is in the [X3 benchmark check
 
 ## Interface
 
-### Dragon and wardrobe
+### Dragon and rewards
 
 <p align="center">
-  <img src="docs/screenshots/dragon-outfit-en.png" alt="Dragon in a stargazer hat and moon pendant holding a daisy at night" width="190">
-  <img src="docs/screenshots/wardrobe-rewards-en.png" alt="Previewing the stargazer hat before reaching 3,500 pages" width="190">
-  <img src="docs/screenshots/pagepet-calendar-en.png" alt="Calendar with a protected leap day marked by a ring" width="190">
+  <img src="docs/screenshots/dragon-outfit-en.png" alt="Dragon in a stargazer hat and moon pendant holding a daisy at night" width="175">
+  <img src="docs/screenshots/wardrobe-rewards-en.png" alt="Previewing the stargazer hat before reaching 3,500 pages" width="175">
+  <img src="docs/screenshots/achievements-en.png" alt="Night owl and Weekend reader earned, with 12 pages in the last session" width="175">
+  <img src="docs/screenshots/pagepet-calendar-en.png" alt="Calendar with a protected leap day marked by a ring" width="175">
 </p>
 
 ### Reading
@@ -108,6 +109,12 @@ Meet seven daily goals to earn one **bookmark**. You can hold one at a time. If 
 If the calendar asks for the date, open **Clock**. Use Up/Down to change a field and Confirm to move to the next field and save. Set the X3 clock to local time. Reading still earns XP and page-based rewards when the clock is unavailable.
 
 The dragon reads after the first credited page and smiles when the daily goal is met. Between 10 pm and 5 am, a crescent moon and stars appear after you read. After a day away, open PagePet before your first credited page to see the dragon wink and wave. The artwork updates only when PagePet is drawn. There are no in-book notifications or background screen refreshes.
+
+### Achievements
+
+Open **PagePet → Achievements** to see what you've earned, including achievements from earlier saves. One credited page between 10 pm and 5 am earns **Night owl**. A page on Saturday or Sunday earns **Weekend reader**. If the clock is unset, you can set it here.
+
+**Marathon** takes 100 credited pages in one session and works without a clock. Changing the typeface or text size keeps the session going. Closing and reopening the book starts a new session. Once earned, the achievement stays in your journal.
 
 ### Accessories
 

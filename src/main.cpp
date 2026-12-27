@@ -42,6 +42,7 @@ constexpr uint32_t STATE_VERSION = READING_STATE_VERSION;
 constexpr uint32_t SETTINGS_MAGIC = 0x50504c31;
 constexpr uint32_t SETTINGS_VERSION = 3;
 enum HomeItem : uint8_t { ResumeItem, LibraryItem, PetItem, SettingsItem, HomeItemCount };
+enum PetMenuItem : uint8_t { CalendarItem, AccessoriesItem, AchievementsItem, ShelfItem, PetMenuCount };
 enum SettingsItemIndex : uint8_t { LanguageItem, ReadingStyleItem, ClockItem, SettingsItemCount };
 
 using SavedState = ReadingState;
@@ -156,7 +157,8 @@ static_assert([] {
 }());
 constexpr uint32_t ACCESSORY_MASK_FLAG = UINT32_C(1) << 31;
 constexpr uint32_t ACCESSORY_BITS = ((UINT32_C(1) << accessoryCount) - 1) & ~UINT32_C(1);
-size_t petSelection = 0;
+size_t petSelection = CalendarItem;
+bool offerAchievementClock = false;
 size_t accessorySelection = 0;
 petCalendar::Date pendingDate{};
 size_t dateField = 0;
@@ -232,7 +234,7 @@ uint32_t outfitWith(size_t id, bool removeWorn = false) {
 
 enum class Screen : uint8_t {
   Home, Library, Reading, ReadingSettings, ReadingMenu, Contents, Note, Companion, Calendar,
-  Accessories, Shelf, PetClock, PetGoal, Settings, Language, Error
+  Accessories, Achievements, Shelf, PetClock, PetGoal, Settings, Language, Error
 };
 Screen screen = Screen::Home;
 bool cardReady = false;
@@ -343,6 +345,9 @@ void drawChrome(Screen view) {
                                    ? strings::Text::PetAccessoryRemove : strings::Text::PetAccessoryWear);
       }
     }
+  } else if (view == Screen::Achievements) {
+    hints.back = uiText(strings::Text::Companion);
+    if (offerAchievementClock) hints.confirm = uiText(strings::Text::PetClock);
   } else if (view == Screen::Shelf) {
     const bool canAdd = saved.path[0] && lastBookPath == bookIdFor(saved.path);
     hints = {uiText(shelfConfirm ? strings::Text::HintBack : strings::Text::Companion),
@@ -1110,7 +1115,6 @@ bool reflowBook(TextReader::TextSize newSize, TextReader::Typeface newTypeface) 
     reader.close();
     return false;
   }
-  if (petJournalReady) pet.beginSession(millis());
   petRenderedPage();
   saveState(true);
   return true;
@@ -1317,6 +1321,79 @@ void drawShelf(finishedShelf::Result result = finishedShelf::Result::Ready) {
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
 
+struct Achievement {
+  companion::Achievement flag;
+  strings::Text title;
+  strings::Text rule;
+};
+
+constexpr Achievement achievements[] = {
+    {companion::NightReader, strings::Text::PetNightReader, strings::Text::PetNightRule},
+    {companion::WeekendReader, strings::Text::PetWeekendReader, strings::Text::PetWeekendRule},
+    {companion::Marathon, strings::Text::PetMarathon, strings::Text::PetMarathonRule},
+};
+
+void drawAchievementCount(ui::DisplayTarget& target, int x, int y, int width) {
+  unsigned earned = 0;
+  for (const auto& item : achievements)
+    if (pet.state().achievement_bits & item.flag) ++earned;
+  char count[48];
+  snprintf(count, sizeof(count), uiText(strings::Text::PetUnlockedCount), earned,
+           static_cast<unsigned>(sizeof(achievements) / sizeof(achievements[0])));
+  smallLabel(target, x, y, width, count, ui::TextAlign::Right);
+}
+
+void drawAchievements() {
+  screen = Screen::Achievements;
+  display.clearScreen();
+  auto target = canvas();
+  screenTitle(target, uiText(strings::Text::PetAchievements));
+  drawAchievementCount(target, 282, 39, 218);
+  petCalendar::Date date;
+  const bool hasClock = petDay(date) >= 0;
+  offerAchievementClock = false;
+  const auto ink = ui::Paint::solid(ui::Color::Black);
+  int16_t y = 115;
+  for (const auto& item : achievements) {
+    const bool earned = pet.state().achievement_bits & item.flag;
+    if (item.flag == companion::NightReader) {
+      readingNook::stamp(target, 50, y + 14, readingNook::crescent, 5);
+      readingNook::stamp(target, 99, y + 23, readingNook::spark, 3);
+    } else if (item.flag == companion::WeekendReader) {
+      readingNook::stamp(target, 51, y + 18, readingNook::mug);
+    } else {
+      readingNook::stamp(target, 49, y + 18, readingNook::trophy);
+    }
+    label(target, 152, y, 348, uiText(item.title));
+    ui::TextStyle rule{};
+    rule.maxLines = 2;
+    target.setFont(ui::kReaderSmallFont);
+    target.text({152, static_cast<int16_t>(y + 38), 348, 48}, uiText(item.rule), rule);
+    target.setFont(ui::kReaderFont);
+    const int16_t mark = y + 100;
+    target.stroke({152, mark, 19, 19}, ink, 2);
+    const char* status = uiText(strings::Text::PetLocked);
+    char progress[40];
+    if (earned) {
+      target.line({156, static_cast<int16_t>(mark + 9)}, {161, static_cast<int16_t>(mark + 14)}, 3, ink);
+      target.line({161, static_cast<int16_t>(mark + 14)}, {172, static_cast<int16_t>(mark - 1)}, 3, ink);
+      status = uiText(strings::Text::PetEarned);
+    } else if (item.flag == companion::Marathon) {
+      snprintf(progress, sizeof(progress), uiText(strings::Text::PetLastSession),
+               static_cast<unsigned>(pet.state().session_pages));
+      status = progress;
+    } else if (!hasClock) {
+      offerAchievementClock = true;
+      status = uiText(strings::Text::PetNeedsClock);
+    }
+    smallLabel(target, 182, mark - 5, 316, status);
+    y += 190;
+  }
+  smallLabel(target, 28, 687, 472, uiText(strings::Text::PetPageTime), ui::TextAlign::Center);
+  drawChrome(screen);
+  display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+}
+
 void drawCompanion() {
   screen = Screen::Companion;
   display.clearScreen();
@@ -1351,39 +1428,42 @@ void drawCompanion() {
   }
   snprintf(progress, sizeof(progress), uiText(strings::Text::PetLevel),
            static_cast<unsigned>(companion::levelForXp(pet.state().total_xp)));
-  smallLabel(target, 40, 398, 212, progress);
+  smallLabel(target, 40, 388, 212, progress);
   snprintf(progress, sizeof(progress), uiText(strings::Text::PetXp),
            static_cast<unsigned long>(pet.state().total_xp));
-  smallLabel(target, 276, 398, 212, progress);
+  smallLabel(target, 276, 388, 212, progress);
   snprintf(progress, sizeof(progress), uiText(strings::Text::PagesRead),
            static_cast<unsigned long>(pet.state().valid_pages));
-  smallLabel(target, 40, 436, 448, progress);
+  smallLabel(target, 40, 423, 224, progress);
   snprintf(progress, sizeof(progress), uiText(strings::Text::SessionPages),
            static_cast<unsigned>(pet.state().session_pages));
-  smallLabel(target, 40, 474, 448, progress);
-  if (petSelection == 0) focusRow(target, 514, 58);
-  label(target, 48, 527, 428, uiText(strings::Text::PetCalendar));
-  if (petSelection == 1) focusRow(target, 588, 92);
-  label(target, 48, 600, 240, uiText(strings::Text::PetAccessories));
+  smallLabel(target, 276, 423, 212, progress);
+  if (petSelection == CalendarItem) focusRow(target, 465, 54);
+  label(target, 48, 476, 428, uiText(strings::Text::PetCalendar));
+  if (petSelection == AccessoriesItem) focusRow(target, 527, 88);
+  label(target, 48, 538, 240, uiText(strings::Text::PetAccessories));
   const auto wardrobe = wardrobeProgress();
   snprintf(progress, sizeof(progress), uiText(strings::Text::PetUnlockedCount),
            wardrobe.unlocked, static_cast<unsigned>(accessoryCount - 1));
-  smallLabel(target, 288, 605, 190, progress, ui::TextAlign::Right);
+  smallLabel(target, 288, 543, 190, progress, ui::TextAlign::Right);
   if (wardrobe.fresh) {
     snprintf(progress, sizeof(progress), uiText(strings::Text::PetNewReward),
              uiText(accessories[wardrobe.fresh].name));
-    smallLabel(target, 48, 640, 430, progress);
+    smallLabel(target, 48, 578, 430, progress);
   } else if (wardrobe.next != NoAccessory) {
     const auto& item = accessories[wardrobe.next];
     snprintf(progress, sizeof(progress), uiText(strings::Text::PetNextReward), uiText(item.name));
-    smallLabel(target, 48, 640, 262, progress);
+    smallLabel(target, 48, 578, 262, progress);
     snprintf(progress, sizeof(progress), uiText(strings::Text::PetRewardPages),
              static_cast<unsigned long>(pet.state().valid_pages), requiredPages(wardrobe.next));
-    smallLabel(target, 310, 640, 168, progress, ui::TextAlign::Right);
+    smallLabel(target, 310, 578, 168, progress, ui::TextAlign::Right);
   } else {
-    smallLabel(target, 48, 640, 430, uiText(strings::Text::PetWardrobeComplete));
+    smallLabel(target, 48, 578, 430, uiText(strings::Text::PetWardrobeComplete));
   }
-  if (petSelection == 2) focusRow(target, 686, 54);
+  if (petSelection == AchievementsItem) focusRow(target, 623, 54);
+  label(target, 48, 634, 240, uiText(strings::Text::PetAchievements));
+  drawAchievementCount(target, 288, 639, 190);
+  if (petSelection == ShelfItem) focusRow(target, 686, 54);
   label(target, 48, 697, 430, uiText(strings::Text::Shelf));
   drawChrome(Screen::Companion);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
@@ -1568,6 +1648,7 @@ void openClock(Screen parent) {
 
 void returnFromClock() {
   if (clockParent == Screen::Settings) drawSettings();
+  else if (clockParent == Screen::Achievements) drawAchievements();
   else drawCalendar();
 }
 
@@ -1657,7 +1738,7 @@ void loop() {
       if (selection == SettingsItem) {
         openSettings(Screen::Home);
       } else if (selection == PetItem) {
-        petSelection = 0;
+        petSelection = CalendarItem;
         if (!petJournalReady) syncPet();
         drawCompanion();
       } else if (selection == LibraryItem) openLibrary();
@@ -1835,23 +1916,28 @@ void loop() {
         } else drawHome();
       }
     } else if (previousReleased() || nextReleased()) {
-      petSelection = (petSelection + (nextReleased() ? 1 : 2)) % 3;
+      petSelection = (petSelection + (nextReleased() ? 1 : PetMenuCount - 1)) % PetMenuCount;
       drawCompanion();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
-      if (petSelection == 0) {
+      if (petSelection == CalendarItem) {
         calendarGoalSelected = false;
         calendarPastMonth = -1;
         drawCalendar();
-      } else if (petSelection == 1) {
+      } else if (petSelection == AccessoriesItem) {
         const auto wardrobe = wardrobeProgress();
         accessorySelection = wardrobe.fresh ? wardrobe.fresh : firstWornAccessory();
         drawAccessories();
+      } else if (petSelection == AchievementsItem) {
+        drawAchievements();
       } else {
         shelfFirst = 0;
         shelfConfirm = false;
         drawShelf();
       }
     }
+  } else if (screen == Screen::Achievements) {
+    if (input.wasReleased(InputManager::BTN_BACK)) drawCompanion();
+    else if (offerAchievementClock && input.wasReleased(InputManager::BTN_CONFIRM)) openClock(screen);
   } else if (screen == Screen::Shelf) {
     if (input.wasReleased(InputManager::BTN_BACK)) {
       if (shelfConfirm) { shelfConfirm = false; drawShelf(); }

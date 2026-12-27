@@ -120,6 +120,8 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
     return false;
   }
   if (firstSpine == 0) firstPossibleSpine_ = spine_;
+  // Reopening for a font change starts a fresh timer without earning a page.
+  progressPage_ += 2;
   return true;
 }
 
@@ -562,7 +564,7 @@ void TextReader::close() {
   indexMemory_.reset();
   catalogMemory_.reset();
   path_[0] = '\0';
-  page_ = spine_ = character_ = progressPage_ = 0;
+  page_ = spine_ = character_ = 0;
   epub_ = false;
   inNote_ = false;
   noteCount_ = 0;

@@ -37,6 +37,7 @@ const char* screenName() {
     case Screen::Settings: return "device-settings";
     case Screen::Language: return "language";
     case Screen::Companion: return "companion";
+    case Screen::Achievements: return "achievements";
     case Screen::Shelf: return "shelf";
     case Screen::Calendar: return "calendar";
     case Screen::Accessories: return "accessories";
@@ -95,6 +96,8 @@ void emitFrame() {
             << ",\"petReady\":" << (petJournalReady ? "true" : "false")
             << ",\"petPages\":" << pet.state().valid_pages
             << ",\"petXP\":" << pet.state().total_xp
+            << ",\"petAchievements\":" << pet.state().achievement_bits
+            << ",\"petSessionPages\":" << pet.state().session_pages
             << ",\"petBookmark\":" << bookmark.charge
             << ",\"petProtected\":" << jsonString(std::to_string(bookmark.history).c_str())
             << ",\"petFresh\":" << wardrobe.fresh
@@ -181,6 +184,7 @@ int main(int argc, char** argv) {
     else if (command.rfind("clock ", 0) == 0) {
       setenv("PAGEPET_SIM_CLOCK", command.c_str() + 6, 1);
       if (!sleeping && screen == Screen::Calendar) drawCalendar();
+      if (!sleeping && screen == Screen::Achievements) drawAchievements();
     }
     else if (command.rfind("battery ", 0) == 0 || command == "battery-fail") {
       unsigned percentage = 0, charging = 0;
