@@ -82,6 +82,7 @@ Set the daily goal to three pages and restart. Check that the current day still 
 
 ## PagePet on X3
 
+- With the reader off, rename `.pagepet/pet.dat` to `pet.dat.bak` on a test card and put an empty directory named `pet.dat` in its place. Check the pause message on Home and the Retry and Home buttons in PagePet. Read for 30 seconds, turn a page and close the book. Verify that Continue reading saves the new page. From the PagePet warning screen, remove the card, remove only the empty directory, reinsert the card and press Retry. Check that XP and rewards match the backup. Read another page for 30 seconds and turn it. Verify one new credited page after sleep.
 - Read one credited page, remove the card and try another turn. Retry twice, reinsert the same card and retry again. Verify the page and XP count after sleep. Repeat with Back instead of a turn, both before the first journal save and with an existing journal. On a separate run, insert a test card with a different journal and verify that its own progress loads.
 - Compare ordinary cached turns before and after the update on the same book. Check the single refresh per turn, heap and largest free block. Leave the dragon visible for five minutes and check that it never refreshes on a timer.
 - Check idle, reading, happy and welcome poses with both types of glasses and all four accessory slots occupied. Check the night scene after reading at 22:00. Try pages 249/250 and 3,499/3,500 for accessories and 299/300, 599/600 and 899/900 for furniture. Look for ghosting after returning to the book.

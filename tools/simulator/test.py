@@ -768,6 +768,93 @@ def test_pet_card_retry(binary):
             backend.close()
 
 
+def test_pet_read_errors(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-journal-read-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("A long story about a dragon. " * 1500)
+        journal = card / ".pagepet/pet.dat"
+        backup = journal.with_suffix(".dat.bak")
+        seed_pet(card, 10)
+        journal.rename(backup)
+        old = backup.read_bytes()
+        seed_pet(card, 249, best=7)
+        original = journal.read_bytes()
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(sequence):
+                for command in sequence.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            def fail_read(path):
+                backend.send(f"fail-read {path.relative_to(card)}")
+                backend.ready()
+
+            # A stale backup must not replace a pending reward on remount.
+            earned = press("ok ok advance down")
+            assert earned["petPages"] == 250 and earned["petFresh"] == 1
+            assert press("card-off down")["screen"] == "error"
+            fail_read(journal)
+            retry = press("card-on ok")
+            assert retry["screen"] == "reading" and retry["petPages"] == 250
+            later = press("advance down")
+            assert later["character"] > earned["character"] and later["petPages"] == 250
+            assert press("back back")["screen"] == "home"
+            assert journal.read_bytes() == original and backup.read_bytes() == old
+            position = card / ".pagepet/state.dat"
+            assert struct.unpack_from("<I", position.read_bytes(), 8)[0] == later["character"]
+
+            # Retry from PagePet without resetting the device or crediting skipped turns.
+            paused = press("down down ok")
+            assert paused["screen"] == "companion" and not paused["petReady"]
+            assert not press("ok")["petReady"]
+            assert press("back")["screen"] == "home"
+            assert not press("ok")["petReady"]
+            restored = press("allow-reads ok")
+            assert restored["screen"] == "companion" and restored["petReady"]
+            assert restored["petPages"] == 250 and restored["petBestStreak"] == 7
+            assert struct.unpack_from("<I", journal.read_bytes(), 8)[0] == 250
+            assert not backup.exists()
+            assert press("back back")["character"] == later["character"]
+
+            # The only remaining copy can also be temporarily unreadable.
+            assert press("advance down card-off back")["screen"] == "error"
+            journal.rename(backup)
+            saved = backup.read_bytes()
+            fail_read(backup)
+            assert press("card-on ok")["screen"] == "library"
+            assert press("ok advance down back")["petPages"] == 251
+            assert not journal.exists() and backup.read_bytes() == saved
+            assert press("allow-reads power power")["petPages"] == 251
+
+            # On a cold boot, leave the obstructed journal and backup alone.
+            press("power")
+            journal.rename(backup)
+            journal.mkdir()
+            assert not press("power")["petReady"]
+            assert press("back advance down")["screen"] == "reading"
+            assert press("power")["sleeping"]
+            assert journal.is_dir() and backup.is_file()
+            journal.rmdir()
+            assert press("power")["petPages"] == 251
+
+            # A different journal may appear while the pending reward is frozen.
+            assert press("back advance down")["petPages"] == 252
+            assert press("card-off back")["screen"] == "error"
+            fail_read(backup)
+            assert not press("card-on ok back down down ok")["petReady"]
+            seed_pet(card, 810, best=21)
+            replacement = journal.read_bytes()
+            changed = press("allow-reads ok")
+            assert changed["petReady"] and changed["petPages"] == 810
+            assert changed["petBestStreak"] == 21 and journal.read_bytes() == replacement
+        finally:
+            backend.close()
+
+
 def test_accessory_unlocks(binary):
     order = [0, 1, 12, 4, 3, 9, 2, 13, 7, 5, 10, 6, 8, 11, 14]
     seen = 0
@@ -1317,6 +1404,7 @@ def main():
     test_contents(binary)
     test_pet_calendar(binary)
     test_pet_card_retry(binary)
+    test_pet_read_errors(binary)
     test_accessory_unlocks(binary)
     test_outfit(binary)
     test_old_wardrobe(binary)

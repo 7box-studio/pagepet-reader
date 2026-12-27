@@ -89,6 +89,7 @@ uint64_t petHistory = 0;
 unsigned bestPetStreak = 0;
 uint32_t equippedAccessories = 0;
 bool petJournalDirty = false;
+bool petJournalReady = false;
 // Identify the last journal loaded or committed, including older formats.
 size_t petRecordSize = 0;
 uint32_t petRecordChecksum = 0;
@@ -320,6 +321,9 @@ void drawChrome(Screen view) {
                         ? strings::Text::HintRead : strings::Text::HintBack),
              uiText(view == Screen::Settings ? strings::Text::HintOpen : strings::Text::HintApply),
              uiText(strings::Text::HintUp), uiText(strings::Text::HintDown), true, true};
+  } else if (view == Screen::Companion && !petJournalReady) {
+    hints.back = uiText(strings::Text::HintHome);
+    hints.confirm = uiText(strings::Text::HintRetry);
   } else if (view == Screen::Companion || view == Screen::Accessories || view == Screen::PetClock) {
     hints = {uiText(view == Screen::Companion ? strings::Text::HintHome :
                     view == Screen::PetClock ? strings::Text::HintBack : strings::Text::Companion),
@@ -425,6 +429,7 @@ void drawHome() {
     if (positionSave == PositionSave::Pending) {
       smallLabel(target, 48, 204, 432, uiText(strings::Text::PositionError));
     }
+    if (!petJournalReady) smallLabel(target, 48, 546, 432, uiText(strings::Text::PetPaused));
   }
   drawChrome(Screen::Home);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
@@ -727,11 +732,17 @@ RecordStatus readPet(const char* path, bool apply) {
 
 RecordStatus checkPet(const char* path) { return readPet(path, false); }
 
-void loadPet(bool sameReadingRecord) {
-  if (readPet(PET_PATH, true) == RecordStatus::Valid ||
-      readPet(PET_BACKUP_PATH, true) == RecordStatus::Valid) return;
-  if (petSavePending() && !petRecordSize && sameReadingRecord &&
-      !card.exists(PET_PATH) && !card.exists(PET_BACKUP_PATH)) return;
+bool loadPet(bool sameReadingRecord) {
+  // Keep pending rewards in RAM until the card's journal can be identified.
+  // An I/O error on the primary must not roll progress back to a stale backup.
+  const auto primary = readPet(PET_PATH, true);
+  if (primary == RecordStatus::Valid) return true;
+  if (primary == RecordStatus::IoError) return false;
+  const auto backup = readPet(PET_BACKUP_PATH, true);
+  if (backup == RecordStatus::Valid) return true;
+  if (backup == RecordStatus::IoError || !card.exists("/.pagepet")) return false;
+  if (primary == RecordStatus::Missing && backup == RecordStatus::Missing &&
+      petSavePending() && !petRecordSize && sameReadingRecord) return true;
   // A different/empty card must not inherit the previous card's progress.
   petRecordSize = petRecordChecksum = 0;
   pet.setState({});
@@ -740,9 +751,11 @@ void loadPet(bool sameReadingRecord) {
   dailyGoal = {};
   bookmark = {};
   petJournalDirty = false;
+  return true;
 }
 
 bool savePet() {
+  if (!petJournalReady) return false;
   if (!petSavePending()) return true;
   if (!cardReady) return false;
   uint8_t bytes[PET_BYTES];
@@ -767,11 +780,20 @@ bool savePet() {
   return true;
 }
 
+// Retry a failed load outside the page-turn path. A later attempt cannot
+// assume that Continue still matches the record checked during mount.
+void syncPet() {
+  if (!cardReady) return;
+  if (!petJournalReady) petJournalReady = loadPet(false);
+  savePet();
+}
+
 int32_t petDay(petCalendar::Date& date) {
   return petRtc.now(date) ? petCalendar::civilDay(date) : -1;
 }
 
 void petRenderedPage() {
+  if (!petJournalReady) return;
   companion::PageTurnEvent event{};
   event.book_id = bookIdFor(reader.path());
   event.page_index = reader.progressPage();
@@ -813,7 +835,7 @@ bool mountCard() {
     card.shutdown();
     return false;
   }
-  loadPet(state == StateLoad::Matched);
+  petJournalReady = loadPet(state == StateLoad::Matched);
   savePet();  // Retry a pending journal without blocking reading.
   selection = canResume() ? ResumeItem : LibraryItem;
   return true;
@@ -860,7 +882,6 @@ void openBook(const char* path) {
     showError(uiText(key), absolute);
     return;
   }
-  pet.beginSession(millis());
   screen = Screen::Reading;
   if (!reader.render(display)) {
     char failedPath[sizeof(saved.path)]{};
@@ -871,12 +892,16 @@ void openBook(const char* path) {
   }
   // The new page is visible now, so the previous book can take the spare slot.
   if (switching) pendingArchive = previous;
-  petRenderedPage();
-  const uint32_t pathId = bookIdFor(absolute);
-  if (lastBookPath != pathId || lastBookFingerprint != reader.fingerprint()) {
-    lastBookPath = pathId;
-    lastBookFingerprint = reader.fingerprint();
-    petJournalDirty = true;  // Persist on close/sleep with the existing journal.
+  if (!petJournalReady) syncPet();
+  if (petJournalReady) {
+    pet.beginSession(millis());
+    petRenderedPage();
+    const uint32_t pathId = bookIdFor(absolute);
+    if (lastBookPath != pathId || lastBookFingerprint != reader.fingerprint()) {
+      lastBookPath = pathId;
+      lastBookFingerprint = reader.fingerprint();
+      petJournalDirty = true;  // Persist on close/sleep with the existing journal.
+    }
   }
   saveState(true);
 }
@@ -1096,7 +1121,7 @@ void applyReadingStyle() {
     reader.close();
     return;
   }
-  pet.beginSession(millis());
+  if (petJournalReady) pet.beginSession(millis());
   petRenderedPage();
   saveState(true);
   if (!saveSettings(language, newSize, newTypeface)) {
@@ -1109,7 +1134,7 @@ void applyReadingStyle() {
 
 void closeBook() {
   saveState(true);
-  savePet();
+  syncPet();
   char path[sizeof(saved.path)];
   snprintf(path, sizeof(path), "%s", reader.path());
   reader.close();
@@ -1253,6 +1278,13 @@ void drawCompanion() {
   display.clearScreen();
   auto target = canvas();
   label(target, 24, 24, 740, uiText(strings::Text::Companion));
+  if (!petJournalReady) {
+    label(target, 40, 138, 448, uiText(strings::Text::PetReadError));
+    smallLabel(target, 40, 184, 448, uiText(strings::Text::PetPaused));
+    drawChrome(screen);
+    display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+    return;
+  }
 
   const int contentWidth = target.logicalWidth() - 48;
   char progress[64];
@@ -1510,7 +1542,7 @@ void adjustPetClock(int step) {
 
 void enterSleep() {
   saveState(true);
-  savePet();
+  syncPet();
   reader.close();
   display.deepSleep();
   card.shutdown();
@@ -1583,6 +1615,7 @@ void loop() {
         drawSettings();
       } else if (selection == PetItem) {
         petSelection = 0;
+        if (!petJournalReady) syncPet();
         drawCompanion();
       } else if (selection == LibraryItem) openLibrary();
       else if (canResume()) openBook(saved.path);
@@ -1744,7 +1777,15 @@ void loop() {
     }
   } else if (screen == Screen::Companion) {
     if (input.wasReleased(InputManager::BTN_BACK)) drawHome();
-    else if (previousReleased() || nextReleased()) {
+    else if (!petJournalReady) {
+      if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+        card.shutdown();
+        if (mountCard()) {
+          selection = PetItem;
+          drawCompanion();
+        } else drawHome();
+      }
+    } else if (previousReleased() || nextReleased()) {
       petSelection = (petSelection + (nextReleased() ? 1 : 2)) % 3;
       drawCompanion();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {

@@ -92,6 +92,7 @@ void emitFrame() {
             << ",\"textSize\":" << static_cast<unsigned>(textSize)
             << ",\"typeface\":" << static_cast<unsigned>(typeface)
             << ",\"progressPage\":" << reader.progressPage()
+            << ",\"petReady\":" << (petJournalReady ? "true" : "false")
             << ",\"petPages\":" << pet.state().valid_pages
             << ",\"petXP\":" << pet.state().total_xp
             << ",\"petBookmark\":" << bookmark.charge
