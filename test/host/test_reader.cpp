@@ -86,10 +86,24 @@ int main(int argc, char** argv) {
     assert(reader.previous(display) == Move::Moved);
     assert(reader.spine() == 1 && reader.page() == lastPage);
     assert(reader.next(display) == Move::Moved && reader.spine() == 3);
+    assert(reader.render(display) && reader.noteCount() == 1);
+    char marker[2];
+    reader.noteLabel(0, marker, sizeof(marker));
+    assert(std::string(marker) == "1");
     assert(reader.next(display) == Move::End && reader.spine() == 3);
-    assert(reader.render(display));
+    assert(reader.noteCount() == 1);  // cold build redraws the page
+    assert(open(name, 0, 3, TextReader::TextSize::Small) && reader.render(display));
+    const auto refreshes = display.refreshes;
+    assert(reader.next(display) == Move::End && reader.noteCount() == 1);
+    const auto edgeOpens = hostsd::fileOpens;
+    assert(reader.next(display) == Move::End && reader.noteCount() == 1);
+    assert(hostsd::fileOpens == edgeOpens && display.refreshes == refreshes);
+    reader.noteLabel(0, marker, sizeof(marker));
+    assert(std::string(marker) == "1");
     assert(open(name, 0, 1));
     assert(reader.previous(display) == Move::End && reader.spine() == 1);
+    const auto frontOpens = hostsd::fileOpens;
+    assert(reader.previous(display) == Move::End && hostsd::fileOpens == frontOpens);
     assert(!reader.hasNamedContents() && reader.contentsCount() == 5);
     assert(reader.currentContentsEntry() == 1);
     assert(reader.jumpToContents(display, 2) == TextReader::JumpResult::Missing);

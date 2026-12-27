@@ -106,6 +106,8 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
   }
   const uint32_t fontFingerprint = 0x50455402u + static_cast<uint32_t>(typeface);
   generation_ = layoutGenerationHash(layout_, fontFingerprint ^ fingerprint_);
+  firstPossibleSpine_ = 0;
+  lastPossibleSpine_ = spineCount() - 1;
   const uint32_t firstSpine = savedSpine < spineCount() ? savedSpine : 0;
   if (!openChapter(display, firstSpine, firstSpine == savedSpine ? savedChar : 0)) {
     close();
@@ -117,6 +119,7 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
     close();
     return false;
   }
+  if (firstSpine == 0) firstPossibleSpine_ = spine_;
   return true;
 }
 
@@ -270,7 +273,8 @@ bool TextReader::openChapter(freeink::FreeInkDisplay& display, uint32_t chapter,
 TextReader::Move TextReader::moveChapter(freeink::FreeInkDisplay& display, bool forward) {
   uint32_t chapter = spine_;
   const uint32_t oldSpine = spine_, oldCharacter = character_, oldPage = page_;
-  while (forward ? chapter + 1 < spineCount() : chapter > 0) {
+  const bool hadNotes = noteCount_ != 0;
+  while (forward ? chapter < lastPossibleSpine_ : chapter > firstPossibleSpine_) {
     chapter = forward ? chapter + 1 : chapter - 1;
     if (!openChapter(display, chapter, forward ? 0 : UINT32_MAX)) {
       spine_ = oldSpine;
@@ -280,13 +284,24 @@ TextReader::Move TextReader::moveChapter(freeink::FreeInkDisplay& display, bool 
     }
     if (cacheReader_.pageCount() > 0) return Move::Moved;
   }
-  // Trailing/leading empty chapters must not strand the reader on an empty page.
-  if (spine_ != oldSpine && !openChapter(display, oldSpine, oldCharacter)) {
+  if (spine_ == oldSpine) return Move::End;
+  // Only empty chapters followed. Remember the boundary for this open book
+  // so another press leaves the current page and its buffers alone.
+  if (!restorePage(display, oldSpine, oldPage, oldCharacter)) {
     spine_ = oldSpine;
     character_ = oldCharacter;
     page_ = oldPage;
     return Move::Error;
   }
+  // Opening a chapter released the page that owned the note links. A cold
+  // build redraws it in next/previous, but a cache hit leaves the screen as is.
+  if (hadNotes && !buildShown_) {
+    Page source{};
+    if (!readPage(source)) return Move::Error;
+    collectNotes(source);
+  }
+  if (forward) lastPossibleSpine_ = oldSpine;
+  else firstPossibleSpine_ = oldSpine;
   return Move::End;
 }
 
@@ -348,9 +363,16 @@ void TextReader::noteLabel(size_t index, char* label, size_t capacity) const {
   label[0] = '\0';
   if (index >= noteCount_) return;
   const auto& marker = *notes_[index].marker;
-  size_t length = marker.len < capacity - 1 ? marker.len : capacity - 1;
-  while (length < marker.len && (static_cast<uint8_t>(marker.text[length]) & 0xc0) == 0x80) --length;
-  memcpy(label, marker.text, length);
+  // A superscript run can include the space after the preceding word.
+  const char* text = marker.text;
+  size_t bytes = marker.len;
+  while (bytes && *text == ' ') {
+    ++text;
+    --bytes;
+  }
+  size_t length = bytes < capacity - 1 ? bytes : capacity - 1;
+  while (length && length < bytes && (static_cast<uint8_t>(text[length]) & 0xc0) == 0x80) --length;
+  memcpy(label, text, length);
   label[length] = '\0';
 }
 

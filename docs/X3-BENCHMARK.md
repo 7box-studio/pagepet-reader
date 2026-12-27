@@ -74,6 +74,8 @@ Save a different language and font. With the reader off, move `settings.dat` to 
 
 Check contents with more than eight entries, nested sections, a missing target, and Back without selecting a section. From a long footnote, test page turns, Back to the source page, and sleep/wake while the note is open. Check that opening either a section or a footnote does not award PagePet progress.
 
+In `07-contents-and-notes.epub`, sleep on the first page and resume. Press Up twice. The page should stay on screen without refreshing. Open note 1, remove the card and press Back. Reinsert the card and retry. Check that you return to the first page with the same PagePet count. On the last page, press Down to cache the trailing empty chapter. Resume there after sleep and press Down twice. Check that the note still appears in the menu.
+
 Test every path on both controller variants. Record any difference before changing the UI or refresh mode.
 
 ## PagePet calendar

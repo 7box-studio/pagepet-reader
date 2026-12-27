@@ -521,6 +521,53 @@ def test_footnotes(binary):
             backend.close()
 
 
+def test_notes_at_book_edges(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-edge-notes-") as folder:
+        card = Path(folder)
+        with ZipFile(card / "edges.epub", "w", compression=ZIP_DEFLATED) as archive:
+            archive.writestr("mimetype", "application/epub+zip", compress_type=ZIP_STORED)
+            archive.writestr("META-INF/container.xml",
+                             '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
+            archive.writestr("book.opf", '<package version="3.0"><metadata/><manifest>'
+                             '<item id="front" href="front.xhtml" media-type="application/xhtml+xml"/>'
+                             '<item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>'
+                             '<item id="end" href="end.xhtml" media-type="application/xhtml+xml"/>'
+                             '</manifest><spine><itemref idref="front"/><itemref idref="text"/>'
+                             '<itemref idref="end"/></spine></package>')
+            for name in ("front", "end"):
+                archive.writestr(f"{name}.xhtml", "<html><body/></html>")
+            archive.writestr("text.xhtml", '<html><body><p>Text <a href="#note"><sup>1</sup></a></p>'
+                             '<p id="note">Footnote.</p></body></html>')
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(sequence):
+                for command in sequence.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            source = press("ok ok")
+            assert source["chapter"] == 1 and source["pages"] == 1
+            # Cache the empty last chapter, then resume straight into the text.
+            assert press("down power power back")["screen"] == "reading"
+            for direction in ("up", "down"):
+                before = press("advance")
+                edge = press(f"{direction} {direction}")
+                for field in ("chapter", "character", "page", "refreshes", "sourceReads",
+                              "builds", "petPages", "progressPage"):
+                    assert edge[field] == before[field], field
+                assert press("ok ok")["screen"] == "note"
+                assert press("card-off back")["screen"] == "error"
+                assert press("ok")["screen"] == "error"
+                restored = press("card-on ok")
+                assert restored["screen"] == "reading" and restored["chapter"] == 1
+                assert restored["character"] == source["character"] and restored["petPages"] == 0
+        finally:
+            backend.close()
+
+
 def test_contents(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-contents-") as folder:
         card = Path(folder)
@@ -1510,6 +1557,7 @@ def main():
     test_position_read_errors(binary)
     test_position_archive_retry(binary)
     test_footnotes(binary)
+    test_notes_at_book_edges(binary)
     test_contents(binary)
     test_pet_calendar(binary)
     test_pet_card_retry(binary)

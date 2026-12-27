@@ -96,6 +96,8 @@ class TextReader {
   uint32_t fingerprint_ = 0;
   uint32_t page_ = 0;
   uint32_t spine_ = 0;
+  uint32_t firstPossibleSpine_ = 0;
+  uint32_t lastPossibleSpine_ = 0;
   uint32_t character_ = 0;
   // PagePet credits consecutive IDs. Skip an ID when moving backward or
   // jumping to distinguish the new timing anchor from a forward turn.
