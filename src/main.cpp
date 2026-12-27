@@ -251,6 +251,7 @@ Screen textSettingsParent = Screen::Reading;
 Screen clockParent = Screen::Calendar;
 size_t settingsSelection = LanguageItem;
 strings::Language pendingLanguage = strings::Language::English;
+bool settingsReady = false;
 bool readingStyleUnsaved = false;
 enum class PositionSave : uint8_t { Clean, RewriteOnResume, Pending };
 PositionSave positionSave = PositionSave::Clean;
@@ -315,6 +316,9 @@ void drawChrome(Screen view) {
   } else if (view == Screen::Note) {
     hints = {uiText(strings::Text::HintRead), "", uiText(strings::Text::HintPrevious),
              uiText(strings::Text::HintNext), true, true};
+  } else if (!settingsReady && (view == Screen::Settings || view == Screen::ReadingSettings)) {
+    hints.back = uiText(view == Screen::Settings ? strings::Text::HintHome : strings::Text::HintRead);
+    hints.confirm = uiText(strings::Text::HintRetry);
   } else if (view == Screen::Settings || view == Screen::Language || view == Screen::ReadingSettings) {
     hints = {uiText(view == Screen::Settings ? strings::Text::HintHome :
                     view == Screen::ReadingSettings && textSettingsParent == Screen::Reading
@@ -613,18 +617,25 @@ RecordStatus checkSettings(const char* path) {
   return readSettings(path, candidate);
 }
 
-void loadSettings() {
+bool loadSettings() {
   SavedSettings candidate{};
-  if (readSettings(SETTINGS_PATH, candidate) != RecordStatus::Valid &&
-      readSettings("/.pagepet/settings.dat.bak", candidate) != RecordStatus::Valid) return;
+  auto status = readSettings(SETTINGS_PATH, candidate);
+  if (status == RecordStatus::Missing || status == RecordStatus::Invalid) {
+    status = readSettings("/.pagepet/settings.dat.bak", candidate);
+  }
+  // Keep reading with the current style, but don't let a partial edit
+  // overwrite preferences we couldn't load from this card.
+  if (status == RecordStatus::IoError) return false;
+  if (status != RecordStatus::Valid) return card.exists("/.pagepet");
   language = static_cast<strings::Language>(candidate.language);
   textSize = static_cast<TextReader::TextSize>(candidate.textSize);
   typeface = static_cast<TextReader::Typeface>(candidate.typeface);
   readingStyleUnsaved = false;
+  return true;
 }
 
 bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSize, TextReader::Typeface newTypeface) {
-  if (!cardReady) return false;
+  if (!cardReady || !settingsReady) return false;
   SavedSettings value{};
   value.magic = SETTINGS_MAGIC;
   value.version = SETTINGS_VERSION;
@@ -827,7 +838,7 @@ bool mountCard() {
     cardReady = false;
     return false;
   }
-  loadSettings();
+  settingsReady = loadSettings();
   const auto state = loadState();
   if (state == StateLoad::IoError) {
     mountError = strings::Text::PositionReadError;
@@ -842,6 +853,7 @@ bool mountCard() {
 }
 
 void openBook(const char* path) {
+  if (!settingsReady) settingsReady = loadSettings();
   char absolute[128];
   if (snprintf(absolute, sizeof(absolute), "%s%s", path[0] == '/' ? "" : "/", path) >= static_cast<int>(sizeof(absolute))) {
     showError(uiText(strings::Text::OpenError));
@@ -1081,30 +1093,7 @@ void drawReadingSettings(bool failed = false) {
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
 
-void openTextSettings(Screen parent) {
-  textSettingsParent = parent;
-  textSelection = static_cast<size_t>(textSize);
-  drawReadingSettings(readingStyleUnsaved);
-}
-
-void returnFromTextSettings() {
-  if (textSettingsParent == Screen::Settings) drawSettings();
-  else {
-    screen = Screen::Reading;
-    renderReadingPage();
-  }
-}
-
-void applyReadingStyle() {
-  const auto newSize = previewTextSize();
-  const auto newTypeface = previewTypeface();
-  const bool unchanged = newSize == textSize && newTypeface == typeface;
-  if (textSettingsParent == Screen::Settings || unchanged) {
-    if ((unchanged && !readingStyleUnsaved) || saveSettings(language, newSize, newTypeface)) {
-      returnFromTextSettings();
-    } else drawReadingSettings(true);
-    return;
-  }
+bool reflowBook(TextReader::TextSize newSize, TextReader::Typeface newTypeface) {
   saveState(true);
   const uint32_t offset = reader.characterOffset();
   const uint32_t spine = reader.spine();
@@ -1114,16 +1103,68 @@ void applyReadingStyle() {
   if (!reader.open(card, display, path, offset, display.getDisplayHeight(), display.getDisplayWidth(),
                    newSize, spine, newTypeface)) {
     showError(uiText(strings::Text::OpenError), path);
-    return;
+    return false;
   }
   screen = Screen::Reading;
   if (!renderReadingPage()) {
     reader.close();
-    return;
+    return false;
   }
   if (petJournalReady) pet.beginSession(millis());
   petRenderedPage();
   saveState(true);
+  return true;
+}
+
+void returnFromSettings() {
+  if (textSettingsParent == Screen::Home) drawHome();
+  else if (textSettingsParent == Screen::Settings) drawSettings();
+  else if (reader.textSize() != textSize || reader.typeface() != typeface) {
+    // Retry may have restored a different font. Reflow only when leaving
+    // the menu, so we never display or save an intermediate page.
+    reflowBook(textSize, typeface);
+  } else {
+    screen = Screen::Reading;
+    renderReadingPage();
+  }
+}
+
+void openSettings(Screen parent) {
+  textSettingsParent = parent;
+  if (!settingsReady) {
+    settingsReady = loadSettings();
+    if (!settingsReady) {
+      screen = parent == Screen::Home ? Screen::Settings : Screen::ReadingSettings;
+      display.clearScreen();
+      auto target = canvas();
+      screenTitle(target, uiText(parent == Screen::Home ? strings::Text::DeviceSettings : strings::Text::Settings));
+      label(target, 40, 138, 448, uiText(strings::Text::SettingsReadError));
+      drawChrome(screen);
+      display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
+      return;
+    }
+  }
+  if (parent == Screen::Home) {
+    settingsSelection = LanguageItem;
+    drawSettings();
+  } else {
+    textSelection = static_cast<size_t>(textSize);
+    drawReadingSettings(readingStyleUnsaved);
+  }
+}
+
+void applyReadingStyle() {
+  const auto newSize = previewTextSize();
+  const auto newTypeface = previewTypeface();
+  const bool unchanged = newSize == textSize && newTypeface == typeface;
+  if (textSettingsParent == Screen::Settings || unchanged ||
+      (reader.textSize() == newSize && reader.typeface() == newTypeface)) {
+    if ((unchanged && !readingStyleUnsaved) || saveSettings(language, newSize, newTypeface)) {
+      returnFromSettings();
+    } else drawReadingSettings(true);
+    return;
+  }
+  if (!reflowBook(newSize, newTypeface)) return;
   if (!saveSettings(language, newSize, newTypeface)) {
     textSize = newSize;
     typeface = newTypeface;
@@ -1614,8 +1655,7 @@ void loop() {
       drawHome();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
       if (selection == SettingsItem) {
-        settingsSelection = LanguageItem;
-        drawSettings();
+        openSettings(Screen::Home);
       } else if (selection == PetItem) {
         petSelection = 0;
         if (!petJournalReady) syncPet();
@@ -1623,6 +1663,12 @@ void loop() {
       } else if (selection == LibraryItem) openLibrary();
       else if (canResume()) openBook(saved.path);
     } else if (input.wasReleased(InputManager::BTN_BACK) && canResume()) openBook(saved.path);
+  } else if (!settingsReady && (screen == Screen::Settings || screen == Screen::ReadingSettings)) {
+    if (input.wasReleased(InputManager::BTN_BACK)) {
+      returnFromSettings();
+    } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      openSettings(textSettingsParent);
+    }
   } else if (screen == Screen::Settings) {
     if (input.wasReleased(InputManager::BTN_BACK)) drawHome();
     else if (previousReleased() || nextReleased()) {
@@ -1632,7 +1678,7 @@ void loop() {
       if (settingsSelection == LanguageItem) {
         pendingLanguage = language;
         drawLanguage();
-      } else if (settingsSelection == ReadingStyleItem) openTextSettings(Screen::Settings);
+      } else if (settingsSelection == ReadingStyleItem) openSettings(Screen::Settings);
       else openClock(Screen::Settings);
     }
   } else if (screen == Screen::Language) {
@@ -1678,7 +1724,7 @@ void loop() {
         readingMenuSelection = 0;
         drawReadingMenu();
       } else {
-        openTextSettings(Screen::Reading);
+        openSettings(Screen::Reading);
       }
     } else if (previousReleased()) {
       const auto move = reader.previous(display);
@@ -1715,7 +1761,7 @@ void loop() {
       drawReadingMenu();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
       if (readingMenuSelection == readingSettingsRow()) {
-        openTextSettings(Screen::Reading);
+        openSettings(Screen::Reading);
       } else if (readingMenuSelection == reader.noteCount()) {
         contentsCurrent = reader.currentContentsEntry();
         contentsSelection = contentsCurrent >= 0 ? static_cast<size_t>(contentsCurrent) : 0;
@@ -1771,7 +1817,7 @@ void loop() {
     }
   } else if (screen == Screen::ReadingSettings) {
     if (input.wasReleased(InputManager::BTN_BACK)) {
-      returnFromTextSettings();
+      returnFromSettings();
     } else if (previousReleased() || nextReleased()) {
       textSelection = (textSelection + (nextReleased() ? 1 : TEXT_CHOICES - 1)) % TEXT_CHOICES;
       drawReadingSettings(readingStyleUnsaved);

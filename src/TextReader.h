@@ -52,6 +52,7 @@ class TextReader {
   freeink::book::BookStatus status() const { return status_; }
   const char* path() const { return path_; }
   TextSize textSize() const { return textSize_; }
+  Typeface typeface() const { return typeface_; }
 
  private:
   static constexpr size_t SMALL_INDEX_BYTES = 4 * 1024;
@@ -86,6 +87,7 @@ class TextReader {
   freeink::book::Arena pageArena_;
   std::optional<freeink::ui::BitmapBookFont> activeFont_;
   TextSize textSize_ = TextSize::Standard;
+  Typeface typeface_ = Typeface::Sans;
   freeink::book::FontChain fonts_;
   freeink::book::LayoutParams layout_;
   char path_[128]{};

@@ -68,6 +68,7 @@ bool TextReader::open(SDCardManager& card, freeink::FreeInkDisplay& display, con
   buildShown_ = false;
   status_ = BookStatus::Ok;
   textSize_ = textSize;
+  typeface_ = typeface;
   if (!path || strlen(path) >= sizeof(path_) || !isBookPath(path)) {
     status_ = BookStatus::Unsupported;
     return false;

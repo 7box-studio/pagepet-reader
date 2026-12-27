@@ -27,6 +27,8 @@ This is an early development build. It currently provides:
 
 The interface defaults to **English**. Open **Settings → Language**, select **Русский** and press Confirm to save the choice to microSD. To switch back, open **Настройки → Язык** and select **English**.
 
+If you see **Could not read settings**, you can keep reading with the current font. Check the microSD card and press **Retry** to load your settings before making changes. Opening a book also retries the load. If the saved font differs, the reader adjusts the page around your reading position when you leave the menu.
+
 Hardware reading, sleep, recovery, and both known X3 display-controller variants still need device validation. Native EPUB support is experimental; device performance measurements are pending. This build is not a stable daily-use release. See the [development priorities](docs/ROADMAP.md).
 
 The measurement procedure for future hardware runs is in the [X3 benchmark checklist](docs/X3-BENCHMARK.md).

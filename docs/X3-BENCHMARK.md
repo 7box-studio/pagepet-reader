@@ -70,6 +70,8 @@ On a test card, copy `state.dat`, `settings.dat` and `pet.dat` to their respecti
 
 With the device off, rename `.pagepet/state.dat` to `state.dat.bak` on a test card and create an empty directory named `state.dat` in its place. Start the reader and check that Home reports **Could not read position** even after Retry. Remove the card, remove only the empty directory, reinsert the card and press Retry. Resume the book and verify the original page after sleep. Repeat with a per-book record in `.pagepet/positions/` and check that Back from the error still lets you resume the other book.
 
+Save a different language and font. With the reader off, move `settings.dat` to `settings.dat.bak` and create an empty directory named `settings.dat`. Check that books still open and both settings menus offer Retry. From the reading settings warning, go back to the book and turn a page. Open the menu again, remove the test card, remove only the empty directory and reinsert the card. Press Retry and check the saved language and font. Back should show the same passage in the restored font, with no extra PagePet credit. Check the position again after sleep.
+
 Check contents with more than eight entries, nested sections, a missing target, and Back without selecting a section. From a long footnote, test page turns, Back to the source page, and sleep/wake while the note is open. Check that opening either a section or a footnote does not award PagePet progress.
 
 Test every path on both controller variants. Record any difference before changing the UI or refresh mode.

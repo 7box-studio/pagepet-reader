@@ -229,6 +229,89 @@ def test_interrupted_recovery(binary):
             backend.close()
 
 
+def test_settings_read_errors(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-settings-read-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("A long chapter about a dragon. " * 1500)
+        settings = card / ".pagepet/settings.dat"
+        backup = settings.with_suffix(".dat.bak")
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(sequence):
+                for command in sequence.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            def style(state):
+                return state["language"], state["textSize"], state["typeface"]
+
+            # The backup has an older font. A failed read on remount must
+            # leave the current font in use and both records untouched.
+            assert style(press("up ok ok down ok")) == (1, 1, 0)
+            old = settings.read_bytes()
+            assert style(press("down ok up ok ok down down down ok")) == (1, 0, 1)
+            current = settings.read_bytes()
+            backup.write_bytes(old)
+            page = press("back down ok ok down down")
+            assert page["character"] > 0
+            assert press("card-off down")["screen"] == "error"
+            backend.send("fail-read .pagepet/settings.dat")
+            backend.ready()
+            resumed = press("card-on ok")
+            assert resumed["screen"] == "reading" and style(resumed) == (1, 0, 1)
+            assert resumed["character"] == page["character"]
+            assert press("ok down ok back")["screen"] == "reading"
+            assert press("back back up ok ok down ok")["screen"] == "device-settings"
+            assert settings.read_bytes() == current and backup.read_bytes() == old
+            assert not settings.with_suffix(".dat.part").exists()
+            assert press("back")["screen"] == "home"
+            assert press("ok allow-reads ok")["screen"] == "device-settings"
+            assert style(press("ok down ok")) == (0, 0, 1)
+
+            # Boot with only an inaccessible backup. Reading still works.
+            # Retry in the book must restore the stored layout without
+            # changing the settings file or giving credit for a page turn.
+            press("power")
+            settings.rename(backup)
+            saved = backup.read_bytes()
+            parked = backup.with_suffix(".saved")
+            backup.rename(parked)
+            backup.mkdir()
+            before = press("power back advance down")
+            assert before["screen"] == "reading" and style(before) == (0, 1, 0)
+            paused = press("ok ok")
+            assert paused["screen"] == "settings"
+            backup.rmdir()
+            parked.rename(backup)
+            recovered = press("ok")
+            assert recovered["screen"] == "settings" and style(recovered) == (0, 0, 1)
+            assert recovered["refreshes"] == paused["refreshes"] + 1
+            assert recovered["character"] == before["character"]
+            reading = press("back")
+            assert reading["screen"] == "reading" and reading["pages"] == page["pages"]
+            assert 0 < reading["character"] <= before["character"]
+            assert reading["petPages"] == before["petPages"]
+            assert not settings.exists() and backup.read_bytes() == saved
+            assert press("power power back")["character"] == reading["character"]
+
+            # Reopening the book also retries settings without visiting the menu.
+            assert press("card-off back")["screen"] == "error"
+            backup.rename(settings)
+            settings.write_bytes(old)
+            backend.send("fail-size .pagepet/settings.dat")
+            backend.ready()
+            library = press("card-on ok")
+            assert library["screen"] == "library" and style(library) == (0, 0, 1)
+            reopened = press("allow-size ok")
+            assert reopened["screen"] == "reading" and style(reopened) == (1, 1, 0)
+            assert settings.read_bytes() == old
+        finally:
+            backend.close()
+
+
 def test_position_read_errors(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-position-read-") as folder:
         card = Path(folder)
@@ -1423,6 +1506,7 @@ def main():
             backend.close()
     test_position_writes(binary)
     test_interrupted_recovery(binary)
+    test_settings_read_errors(binary)
     test_position_read_errors(binary)
     test_position_archive_retry(binary)
     test_footnotes(binary)
