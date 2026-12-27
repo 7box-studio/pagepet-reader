@@ -88,6 +88,7 @@ Set the daily goal to three pages and restart. Check that the current day still 
 - Check idle, reading, happy and welcome poses with both types of glasses and all four accessory slots occupied. Check the night scene after reading at 22:00. Try pages 249/250 and 3,499/3,500 for accessories and 299/300, 599/600 and 899/900 for furniture. Look for ghosting after returning to the book.
 - Start with a copy of an old journal. Check the outfit, record and new reward preview after restart. Complete seven goals, skip one day, then meet the next goal. Check the ring and streak after sleep. Repeat with two missed days and an unset clock.
 - Time opening, paging and adding a book to a shelf of 1, 100 and 1,000 entries. Check for one entry after adding a copy twice. Interrupt an append on a disposable card, retry and verify the previous entries. Check that reading and position saving still work with a damaged shelf.
+- With the reader off, move a populated `shelf.dat` aside and put an empty directory in its place. Open Finished books and try adding a book. Check that the shelf reports an error and keeps the previous count. Restore the file with the reader off and check the first and last entries.
 
 ## EPUB decision
 

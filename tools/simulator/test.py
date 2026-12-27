@@ -1163,6 +1163,31 @@ def test_finished_shelf(binary):
             assert visit()["petBooks"] == 7
             assert key("down")["shelfFirst"] == 6
             assert key("up")["shelfFirst"] == 0
+            # An inaccessible shelf is not an empty one. Keep the journal intact
+            # while browsing or trying to add the last book again.
+            journal = card / ".pagepet/pet.dat"
+            saved = journal.read_bytes()
+            contents = path.read_bytes()
+            key("back")
+            other = path.with_suffix(".saved")
+            path.rename(other)
+            path.mkdir()
+            assert key("ok")["petBooks"] == 7
+            assert key("ok")["shelfConfirm"]
+            assert key("ok")["petBooks"] == 7
+            assert journal.read_bytes() == saved
+            path.rmdir()
+            other.rename(path)
+            key("back")
+            key("fail-size .pagepet/shelf.dat")
+            assert key("ok")["petBooks"] == 7
+            assert key("ok")["shelfConfirm"]
+            assert key("ok")["petBooks"] == 7
+            assert path.read_bytes() == contents and journal.read_bytes() == saved
+            key("allow-size")
+            key("back")
+            assert key("ok")["petBooks"] == 7
+            assert key("down")["shelfFirst"] == 6
             key("back")
             key("back")
             assert key("back")["screen"] == "reading"

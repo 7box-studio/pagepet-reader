@@ -1221,10 +1221,13 @@ void drawShelf(finishedShelf::Result result = finishedShelf::Result::Ready) {
     label(target, 48, 470, 430, uiText(Text::ShelfAdd));
   } else {
     FsFile file = card.open(finishedShelf::path, O_RDONLY);
-    if ((!file && (!card.exists("/.pagepet") || card.exists(finishedShelf::path))) ||
-        (file && file.size() > UINT32_MAX)) result = Result::Error;
+    uint32_t count = 0;
+    if (file) {
+      if (!readCount(file, count)) result = Result::Error;
+    } else if (!card.exists("/.pagepet") || card.exists(finishedShelf::path)) {
+      result = Result::Error;
+    }
     if (result != Result::Error) {
-      const uint32_t count = file ? file.size() / sizeof(Entry) : 0;
       if (shelfFirst >= count) shelfFirst = 0;
       Entry entry{};
       for (unsigned i = 0; i < rows && shelfFirst + i < count; ++i) {

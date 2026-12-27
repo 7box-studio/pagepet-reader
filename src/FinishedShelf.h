@@ -17,8 +17,17 @@ struct Entry {
 };
 static_assert(sizeof(Entry) == 136);
 
+// A failed size query can return zero. Never use that as the append offset.
+inline bool readCount(FsFile& file, uint32_t& count) {
+  if (!file || file.isDirectory()) return false;
+  const uint64_t bytes = file.size();
+  if (file.getError() || bytes > UINT32_MAX) return false;
+  count = bytes / sizeof(Entry);
+  return true;
+}
+
 inline bool readNext(FsFile& file, Entry& entry) {
-  return file.read(&entry, sizeof(entry)) == sizeof(entry) &&
+  return file.read(&entry, sizeof(entry)) == sizeof(entry) && !file.getError() &&
          entry.checksum == readingStateChecksum(&entry, offsetof(Entry, checksum)) &&
          entry.name[0] && memchr(entry.name, 0, sizeof(entry.name));
 }
@@ -27,8 +36,8 @@ enum class Result { Ready, Added, Exists, Error };
 
 inline Result add(SDCardManager& card, uint32_t fingerprint, const char* bookPath) {
   FsFile file = card.open(path, O_RDWR | O_CREAT);
-  if (!file || file.size() > UINT32_MAX - sizeof(Entry)) return Result::Error;
-  const uint32_t count = file.size() / sizeof(Entry);
+  uint32_t count;
+  if (!readCount(file, count) || count >= UINT32_MAX / sizeof(Entry)) return Result::Error;
   Entry entry{};
   // A manual addition is the only operation that checks the whole shelf.
   uint32_t lastYield = millis();

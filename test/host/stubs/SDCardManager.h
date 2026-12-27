@@ -14,6 +14,7 @@ namespace hostsd {
 inline std::filesystem::path root;
 inline int64_t writeBudget = -1;
 inline std::filesystem::path failedRead;
+inline std::filesystem::path failedSize;
 inline bool failPartRename = false;
 inline bool online = true;
 inline uint32_t sourceReads = 0;
@@ -44,7 +45,7 @@ class FsFile {
   explicit operator bool() const { return directory_ || file_ != nullptr; }
   void close() { file_.reset(); directory_ = false; children_.clear(); }
   bool isDirectory() const { return directory_; }
-  uint8_t getError() const { return hostsd::online ? 0 : 1; }
+  uint8_t getError() const { return !hostsd::online || sizeError_; }
   void rewindDirectory() { next_ = 0; ++hostsd::directoryPasses; }
   FsFile openNextFile() {
     return directory_ && next_ < children_.size() ? FsFile(children_[next_++], O_RDONLY) : FsFile{};
@@ -57,6 +58,10 @@ class FsFile {
   }
   uint64_t size() {
     if (!file_) return 0;
+    if (path_ == hostsd::failedSize) {
+      sizeError_ = true;
+      return 0;
+    }
     const long cursor = ftell(file_.get());
     fseek(file_.get(), 0, SEEK_END);
     const long size = ftell(file_.get());
@@ -85,6 +90,7 @@ class FsFile {
   struct Close { void operator()(FILE* f) const { fclose(f); } };
   std::unique_ptr<FILE, Close> file_;
   bool source_ = false;
+  bool sizeError_ = false;
   bool directory_ = false;
   std::filesystem::path path_;
   std::vector<std::filesystem::path> children_;
