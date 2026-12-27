@@ -22,6 +22,8 @@ enum class Text : uint8_t {
   PagesRead,
   PetLevel,
   PetXp,
+  PetNextLevel,
+  PetMaxLevel,
   SessionPages,
   Settings,
   TextSize,
@@ -75,6 +77,7 @@ enum class Text : uint8_t {
   PetClockMinute,
   PetStreak,
   PetDayProgress,
+  PetCalendarProgress,
   PetCalendarLegend,
   PetAccessoryNone,
   PetAccessoryLantern,
@@ -163,7 +166,8 @@ inline const char* tr(Text key, Language language) {
       "Could not open this book",
       "Could not read position",
       "Reading position not saved",
-      "Could not load this page", "Pages: %lu", "Level: %u", "XP: %lu", "This session: %u", "Reading settings", "Text size", "Small",
+      "Could not load this page", "Pages: %lu", "Level %u", "Total XP: %lu",
+      "%u XP to level %u", "Max level", "This session: %u", "Reading settings", "Text size", "Small",
       "Standard", "Rebuilding pages...",
       "DRM-protected books are unsupported", "This book exceeds the memory limit",
       "Resume", "Select", "Up", "Down", "Books", "Text", "Prev", "Next",
@@ -179,13 +183,13 @@ inline const char* tr(Text key, Language language) {
       "Reading calendar", "Journal unavailable", "PagePet is not counting pages", "Accessories", "Clock",
       "Set the local date and time to track reading days.", "Could not set the clock.",
       "Year", "Month", "Day", "Hour", "Minute",
-      "Streak: %u days", "Today: %u / %u pages", "Filled circle: daily goal met",
+      "Streak: %u days", "Today: %u / %u pages", "Pages today: %u/%u", "Filled circle: daily goal met",
       "None", "Reading lantern", "Pocket book", "Round glasses",
       "Equipped", "Pages read: %lu / %u", "Could not save accessory.", "Back",
       "Daily goal", "%u pages", "Tomorrow's goal: %u pages",
       "The new goal applies from the next local day.", "Could not save the daily goal.",
       "Best: %u days", "Settings", "English", "Not set",
-      "Could not read settings", "Could not save. Press Apply to retry.", "Set the clock in Calendar", "Daily goal met",
+      "Could not read settings", "Could not save. Press Apply to retry.", "Set the clock in Calendar", "Pages today: %u   Goal met",
       "Reading cap", "Star medal", "Square glasses", "Top hat", "Ribbon medal",
       "Wear", "Remove", "Clear all",
       "Typeface", "Sans serif", "Serif", "Condensed",
@@ -227,7 +231,8 @@ inline const char* tr(Text key, Language language) {
       "Не удалось открыть книгу",
       "Не удалось прочитать позицию",
       "Место в книге не сохранено",
-      "Не удалось загрузить страницу", "Страниц: %lu", "Уровень: %u", "Опыт: %lu", "За сеанс: %u", "Настройки чтения", "Размер текста",
+      "Не удалось загрузить страницу", "Страниц: %lu", "Уровень %u", "Всего опыта: %lu",
+      "Ещё %u XP до уровня %u", "Максимальный уровень", "За сеанс: %u", "Настройки чтения", "Размер текста",
       "Мелкий", "Стандартный", "Перестраиваем страницы...",
       "Книги с DRM не поддерживаются", "Книге не хватает памяти",
       "Читать", "Выбор", "Вверх", "Вниз", "Книги", "Текст", "Назад", "Вперёд",
@@ -243,13 +248,13 @@ inline const char* tr(Text key, Language language) {
       "Календарь чтения", "Журнал недоступен", "PagePet пока не считает страницы", "Аксессуары", "Часы",
       "Укажите местные дату и время для календаря.", "Не удалось настроить часы.",
       "Год", "Месяц", "День", "Час", "Минута",
-      "Серия: %u дн.", "Сегодня: %u / %u стр.", "Закрашенный круг: цель дня выполнена",
+      "Серия: %u дн.", "Сегодня: %u / %u стр.", "Сегодня: %u/%u стр.", "Закрашенный круг: цель дня выполнена",
       "Без аксессуара", "Фонарик", "Карманная книга", "Круглые очки",
       "Выбран", "Страницы: %lu / %u", "Не удалось сохранить аксессуар.", "Назад",
       "Цель дня", "%u стр.", "Цель на завтра: %u стр.",
       "Новая цель действует со следующего дня.", "Не удалось сохранить цель дня.",
       "Рекорд: %u дн.", "Настройки", "Русский", "Не настроены",
-      "Не удалось прочитать настройки", "Ошибка записи. Повторите сохранение.", "Настройте часы в календаре", "Цель дня выполнена",
+      "Не удалось прочитать настройки", "Ошибка записи. Повторите сохранение.", "Настройте часы в календаре", "Сегодня: %u стр.   Цель выполнена",
       "Кепка", "Медаль со звездой", "Квадратные очки", "Цилиндр", "Медаль с лентой",
       "Надеть", "Снять", "Снять всё",
       "Шрифт", "Без засечек", "С засечками", "Узкий",
@@ -291,6 +296,21 @@ inline const char* tr(Text key, Language language) {
   return index < static_cast<unsigned>(Text::Count)
              ? (language == Language::Russian ? RU[index] : EN[index])
              : "";
+}
+
+inline const char* countFormat(Text key, Language language, unsigned count) {
+  // The Russian page and day abbreviations stay the same for every count.
+  if (language == Language::English && count == 1) {
+    switch (key) {
+      case Text::PetStreak: return "Streak: %u day";
+      case Text::PetBestStreak: return "Best: %u day";
+      case Text::PetDayProgress: return "Today: %u / %u page";
+      case Text::PetGoalPages: return "%u page";
+      case Text::PetGoalTomorrow: return "Tomorrow's goal: %u page";
+      default: break;
+    }
+  }
+  return tr(key, language);
 }
 
 }  // namespace strings

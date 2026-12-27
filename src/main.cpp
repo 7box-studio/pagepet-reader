@@ -1394,6 +1394,27 @@ void drawAchievements() {
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
 
+void drawLevelProgress(ui::DisplayTarget& target, uint32_t xp) {
+  const auto level = companion::levelProgressForXp(xp);
+  char text[64];
+  snprintf(text, sizeof(text), uiText(strings::Text::PetXp), static_cast<unsigned long>(xp));
+  smallLabel(target, 190, 29, 314, text, ui::TextAlign::Right);
+  snprintf(text, sizeof(text), uiText(strings::Text::PetLevel), static_cast<unsigned>(level.level));
+  smallLabel(target, 40, 376, 156, text);
+  if (level.required) {
+    snprintf(text, sizeof(text), uiText(strings::Text::PetNextLevel),
+             static_cast<unsigned>(level.remaining()), level.level + 1u);
+  } else {
+    snprintf(text, sizeof(text), "%s", uiText(strings::Text::PetMaxLevel));
+  }
+  smallLabel(target, 196, 376, 292, text, ui::TextAlign::Right);
+  const auto ink = ui::Paint::solid(ui::Color::Black);
+  constexpr int16_t width = 448;
+  target.stroke({40, 409, width, 10}, ink, 1);
+  const int16_t filled = level.required ? (width - 4) * level.earned / level.required : width - 4;
+  if (filled) target.fill({42, 411, filled, 6}, ink);
+}
+
 void drawCompanion() {
   screen = Screen::Companion;
   display.clearScreen();
@@ -1420,24 +1441,20 @@ void drawCompanion() {
   if (today >= 0) {
     const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
     const unsigned goal = dailyGoal.forDay(today);
-    if (pages >= goal) snprintf(progress, sizeof(progress), "%s", uiText(strings::Text::PetGoalReached));
-    else snprintf(progress, sizeof(progress), uiText(strings::Text::PetDayProgress), pages, goal);
+    if (pages >= goal) snprintf(progress, sizeof(progress), uiText(strings::Text::PetGoalReached), pages);
+    else snprintf(progress, sizeof(progress), strings::countFormat(strings::Text::PetDayProgress, language, goal),
+                  pages, goal);
     label(target, 24, 340, contentWidth, progress, ui::TextAlign::Center);
   } else {
     label(target, 24, 340, contentWidth, uiText(strings::Text::PetSetClock), ui::TextAlign::Center);
   }
-  snprintf(progress, sizeof(progress), uiText(strings::Text::PetLevel),
-           static_cast<unsigned>(companion::levelForXp(pet.state().total_xp)));
-  smallLabel(target, 40, 388, 212, progress);
-  snprintf(progress, sizeof(progress), uiText(strings::Text::PetXp),
-           static_cast<unsigned long>(pet.state().total_xp));
-  smallLabel(target, 276, 388, 212, progress);
+  drawLevelProgress(target, pet.state().total_xp);
   snprintf(progress, sizeof(progress), uiText(strings::Text::PagesRead),
            static_cast<unsigned long>(pet.state().valid_pages));
   smallLabel(target, 40, 423, 224, progress);
   snprintf(progress, sizeof(progress), uiText(strings::Text::SessionPages),
            static_cast<unsigned>(pet.state().session_pages));
-  smallLabel(target, 276, 423, 212, progress);
+  smallLabel(target, 276, 423, 212, progress, ui::TextAlign::Right);
   if (petSelection == CalendarItem) focusRow(target, 465, 54);
   label(target, 48, 476, 428, uiText(strings::Text::PetCalendar));
   if (petSelection == AccessoriesItem) focusRow(target, 527, 88);
@@ -1521,9 +1538,11 @@ void drawCalendar() {
       snprintf(text, sizeof(text), "%u", day);
       target.text({x, static_cast<int16_t>(y + 9), 64, 30}, text, number);
     }
-    snprintf(text, sizeof(text), uiText(strings::Text::PetStreak), activeStreak(today));
+    const unsigned streak = activeStreak(today);
+    snprintf(text, sizeof(text), strings::countFormat(strings::Text::PetStreak, language, streak), streak);
     smallLabel(target, 40, 541, 224, text);
-    snprintf(text, sizeof(text), uiText(strings::Text::PetBestStreak), bestPetStreak);
+    snprintf(text, sizeof(text), strings::countFormat(strings::Text::PetBestStreak, language, bestPetStreak),
+             bestPetStreak);
     smallLabel(target, 272, 541, 216, text);
     smallLabel(target, 40, 613, 448, uiText(bookmark.history ? strings::Text::PetProtectedLegend :
                                              strings::Text::PetCalendarLegend));
@@ -1533,11 +1552,12 @@ void drawCalendar() {
     if (currentMonth) {
       const unsigned pages = pet.state().last_read_day == today ? pet.state().day_pages : 0;
       const unsigned goal = dailyGoal.forDay(today);
-      snprintf(text, sizeof(text), uiText(strings::Text::PetDayProgress), pages > goal ? goal : pages, goal);
-      smallLabel(target, 40, 580, 448, text);
-      if (dailyGoal.forDay(today + 1) != goal) {
-        snprintf(text, sizeof(text), uiText(strings::Text::PetGoalTomorrow),
-                 static_cast<unsigned>(dailyGoal.forDay(today + 1)));
+      snprintf(text, sizeof(text), uiText(strings::Text::PetCalendarProgress), pages, goal);
+      smallLabel(target, 40, 580, 224, text);
+      const unsigned tomorrow = dailyGoal.forDay(today + 1);
+      if (tomorrow != goal) {
+        snprintf(text, sizeof(text), strings::countFormat(strings::Text::PetGoalTomorrow, language, tomorrow),
+                 tomorrow);
         smallLabel(target, 40, 646, 448, text);
       } else {
         smallLabel(target, 40, 646, 448, uiText(strings::Text::PetBookmarkHelp));
@@ -1557,7 +1577,8 @@ void drawPetGoal(bool failed = false) {
   auto target = canvas();
   screenTitle(target, uiText(strings::Text::PetGoal));
   char text[32];
-  snprintf(text, sizeof(text), uiText(strings::Text::PetGoalPages), static_cast<unsigned>(pendingGoal));
+  snprintf(text, sizeof(text), strings::countFormat(strings::Text::PetGoalPages, language, pendingGoal),
+           static_cast<unsigned>(pendingGoal));
   focusRow(target, 146, 64);
   label(target, 40, 163, 448, text, ui::TextAlign::Center);
   smallLabel(target, 40, 246, 448, uiText(strings::Text::PetGoalHelp));

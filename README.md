@@ -96,6 +96,8 @@ The small-memory profile uses a 112 KiB temporary build buffer, a catalog capped
 
 ## PagePet
 
+The bar under the dragon shows how far you are through the current level. The number beside it tells you how much XP you need for the next one. At level 99 the bar stays full and you keep earning XP. The daily page count keeps going after you meet your goal.
+
 If the card disconnects during reading, reinsert it and press **Retry** before sleep. PagePet keeps recent progress in memory and retries the save if the journal on the card still matches the last one it loaded or saved. Before the first journal save, it checks the Continue reading record instead. If the journal changed, PagePet loads the version on the card.
 
 If PagePet shows **Journal unavailable**, you can keep reading and saving your place. PagePet pauses page counting to protect your progress. Check the card and select **PagePet → Retry** before sleep. The reader also checks the journal when opening or closing a book and before sleep. Pages turned during the pause do not earn XP or count toward the daily goal.

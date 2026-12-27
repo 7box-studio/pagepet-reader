@@ -829,6 +829,58 @@ def seed_pet(card, pages, *, legacy=False, seen=0, outfit=0, best=0):
     record.write_bytes(raw + struct.pack("<I", checksum))
 
 
+def test_pet_progress(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-level-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("A story about a dragon.\n" * 500)
+        journal = card / ".pagepet/pet.dat"
+
+        def press(sequence):
+            for command in sequence.split():
+                backend.send(command)
+                state, frame = backend.ready()
+            return state, frame
+
+        def bar(frame):
+            _, _, rows = gray_frame(frame)
+            return rows[414][42:486]
+
+        # The first level takes 280 XP. At the cap, the bar stays full.
+        for pages, filled in ((0, 0), (14, 222), (27, 428), (28, 0), (10000, 444)):
+            seed_pet(card, pages)
+            original = journal.read_bytes()
+            backend = Backend(binary, card, env=dict(os.environ, PAGEPET_SIM_CLOCK="unset"))
+            try:
+                backend.ready()
+                state, frame = press("down ok")
+                assert state["screen"] == "companion" and state["petXP"] == pages * 10
+                assert bar(frame) == bytes(filled) + b"\xff" * (444 - filled)
+                assert press("down up")[1] == frame
+                assert journal.read_bytes() == original
+            finally:
+                backend.close()
+
+        # The fifth page earns a streak bonus and carries 1 XP into level 2.
+        seed_pet(card, 23)
+        backend = Backend(binary, card, env=dict(os.environ, PAGEPET_SIM_CLOCK="2028-03-06T12:00"))
+        try:
+            backend.ready()
+            state, met = press("ok ok " + "advance down " * 5 + "back back down ok")
+            assert state["petXP"] == 281 and state["petDayPages"] == 5
+            assert bar(met).count(0) == 1
+            _, calendar = press("ok")
+            state, extra = press("back back back advance down back back ok")
+            assert state["screen"] == "companion" and state["petDayPages"] == 6
+            assert state["petXP"] == 292 and bar(extra).count(0) == 15
+            # Both labels must change even though the goal was already met.
+            assert gray_frame(met)[2][340:370] != gray_frame(extra)[2][340:370]
+            _, updated = press("ok")
+            assert gray_frame(calendar)[2][580:610] != gray_frame(updated)[2][580:610]
+            assert press("power power down down ok ok")[1] == updated
+        finally:
+            backend.close()
+
+
 def test_pet_card_retry(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-pet-retry-") as folder:
         card = Path(folder)
@@ -1632,6 +1684,7 @@ def main():
     test_notes_at_book_edges(binary)
     test_contents(binary)
     test_pet_calendar(binary)
+    test_pet_progress(binary)
     test_pet_card_retry(binary)
     test_pet_read_errors(binary)
     test_accessory_unlocks(binary)

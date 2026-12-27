@@ -86,6 +86,7 @@ Set the daily goal to three pages and restart. Check that the current day still 
 
 ## PagePet on X3
 
+- Read past the daily goal. Check that the dragon and calendar show the same page count after sleep. At 280 XP, check that level 2 starts with any XP earned beyond 280. Look for ghosting where the level bar used to be full.
 - Open Achievements with the clock unset. Check that Clock opens the editor and Back returns to Achievements. Set the time to Saturday at 22:00 and read one credited page. Check both awards after sleep. Confirm that opening the book again resets the session count and keeps earned awards.
 - With the reader off, rename `.pagepet/pet.dat` to `pet.dat.bak` on a test card and put an empty directory named `pet.dat` in its place. Check the pause message on Home and the Retry and Home buttons in PagePet. Read for 30 seconds, turn a page and close the book. Verify that Continue reading saves the new page. From the PagePet warning screen, remove the card, remove only the empty directory, reinsert the card and press Retry. Check that XP and rewards match the backup. Read another page for 30 seconds and turn it. Verify one new credited page after sleep.
 - Read one credited page, remove the card and try another turn. Retry twice, reinsert the same card and retry again. Verify the page and XP count after sleep. Repeat with Back instead of a turn, both before the first journal save and with an existing journal. On a separate run, insert a test card with a different journal and verify that its own progress loads.
