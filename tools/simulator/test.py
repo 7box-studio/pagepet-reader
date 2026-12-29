@@ -5,6 +5,8 @@ import binascii
 import re
 import os
 import struct
+import subprocess
+import sys
 import tempfile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
@@ -564,6 +566,65 @@ def test_notes_at_book_edges(binary):
                 restored = press("card-on ok")
                 assert restored["screen"] == "reading" and restored["chapter"] == 1
                 assert restored["character"] == source["character"] and restored["petPages"] == 0
+        finally:
+            backend.close()
+
+
+def test_reflow_near_chapter_end(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-reflow-") as folder:
+        card = Path(folder)
+        bundle = card / "benchmark.zip"
+        generator = Path(__file__).resolve().parents[1] / "make_x3_benchmark_card.py"
+        subprocess.run([sys.executable, str(generator), str(bundle)], check=True)
+        with ZipFile(bundle) as archive:
+            name = "07-contents-and-notes.epub"
+            (card / name).write_bytes(archive.read("Books/Проверка X3/" + name))
+
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(commands):
+                for command in commands.split():
+                    backend.send(command)
+                    state, frame = backend.ready()
+                return state, frame
+
+            first, _ = press("ok ok")
+            assert first["chapter"] == 1 and first["pages"] > 1
+            # Cross the empty spine item in both directions to land on the
+            # final page without assuming how many paragraphs fit per page.
+            following, _ = press("down " * first["pages"])
+            assert following["chapter"] == 3
+            source, _ = press("up")
+            assert source["page"] == source["pages"] - 1 and source["character"] > 0
+            assert press("ok down down ok")[0]["screen"] == "settings"
+            changed, reference = press("down down down ok")
+            assert changed["screen"] == "reading" and changed["typeface"] == 2
+            assert changed["chapter"] == 1 and changed["character"] == source["character"]
+            # The character is now inside a different page, not at its start.
+            assert changed["page"] != source["page"]
+
+            def check_return(commands):
+                restored, frame = press(commands)
+                for field in ("screen", "chapter", "character", "page", "typeface", "petPages", "petXP"):
+                    assert restored[field] == changed[field], field
+                assert frame == reference
+
+            check_return("power power back")
+            note, _ = press("ok ok")
+            assert note["screen"] == "note" and note["pages"] > 1
+            assert press("advance down")[0]["page"] == note["page"] + 1
+            check_return("back")
+            assert press("ok ok")[0]["screen"] == "note"
+            check_return("restart back")
+
+            # Page turns expose the actual boundaries of the reflowed page.
+            following, _ = press("down")
+            start, frame = press("up")
+            assert following["chapter"] == start["chapter"] == changed["chapter"]
+            assert start["character"] < source["character"] < following["character"]
+            assert frame == reference
         finally:
             backend.close()
 
@@ -1682,6 +1743,7 @@ def main():
     test_position_archive_retry(binary)
     test_footnotes(binary)
     test_notes_at_book_edges(binary)
+    test_reflow_near_chapter_end(binary)
     test_contents(binary)
     test_pet_calendar(binary)
     test_pet_progress(binary)

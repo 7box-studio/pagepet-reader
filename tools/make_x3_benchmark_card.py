@@ -27,6 +27,11 @@ def navigation_book(source, output):
             '<a href="notes.xhtml#missing"><sup>2</sup></a></p>'
         ) + chapter[heading_end:]
         paragraphs = chapter.split("<p>")
+        # Keep a visible reference and a working note on either side of a
+        # page break when the last part of the chapter is repaginated.
+        for index in range(len(paragraphs) - 40, len(paragraphs)):
+            paragraphs[index] = (f'Passage {index - 1} <a href="notes.xhtml#long"><sup>1</sup></a> '
+                                 + "More text. " * (index % 7) + paragraphs[index])
         for index in range(1, 11):
             position = index * 14
             paragraphs[position] = f'<p id="section-{index}">' + paragraphs[position]

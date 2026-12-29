@@ -74,6 +74,16 @@ Save a different language and font. With the reader off, move `settings.dat` to 
 
 Check contents with more than eight entries, nested sections, a missing target, and Back without selecting a section. From a long footnote, test page turns, Back to the source page, and sleep/wake while the note is open. Check that opening either a section or a footnote does not award PagePet progress.
 
+### EPUB reflow and footnotes
+
+1. Generate a fresh card archive and open `07-contents-and-notes.epub` with the Standard size and Sans serif typeface. Jump to Section 10 in Contents.
+2. Turn forward until you see “Second chapter”, then go back one page. Record the first visible numbered passage and a few words of the text.
+3. Switch to Condensed. Check that the same passage is on screen even if the page number changed. Record the new page number and first line.
+4. Sleep, wake and resume. Check the new page number and first line. Open note 1, turn a page in the note and press Back. Check both again.
+5. Reopen the note and restart the reader. Resume the book and verify the same page and first line. Check that reading the note earned no PagePet pages or XP.
+
+### Empty chapters and card recovery
+
 In `07-contents-and-notes.epub`, sleep on the first page and resume. Press Up twice. The page should stay on screen without refreshing. Open note 1, remove the card and press Back. Reinsert the card and retry. Check that you return to the first page with the same PagePet count. On the last page, press Down to cache the trailing empty chapter. Resume there after sleep and press Down twice. Check that the note still appears in the menu.
 
 Test every path on both controller variants. Record any difference before changing the UI or refresh mode.

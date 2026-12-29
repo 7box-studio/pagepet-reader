@@ -8,7 +8,7 @@ These priorities describe the intended order, not release dates or claims of com
 
 1. **Resume reading.** Verified in the simulator that Home keeps the filename and offers Retry when the file disappears. Library stays available. Restoring the file at its original path lets the reader resume on the saved page.
 2. **Books with identical names.** Home shows the last book’s folder. Simulator checks cover long Cyrillic paths and verify that the unsaved position warning takes priority.
-3. **EPUB layout changes.** In the simulator, change the typeface near a chapter boundary, sleep, wake and follow a footnote. Returning should show the same passage.
+3. **EPUB layout changes.** In the simulator, a typeface change moved the passage to a different page near a chapter boundary. Sleep, returning from a long footnote and restarting all preserved the exact character and page image. The [X3 check](X3-BENCHMARK.md#epub-reflow-and-footnotes) uses the same book.
 4. **Hardware checks.** Run the [benchmarks on both X3 variants](X3-BENCHMARK.md). Use open times, page-turn latency and available memory to prioritize fixes before release.
 
 ## 1. Resume the last book
