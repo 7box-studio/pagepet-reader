@@ -15,6 +15,7 @@ enum class Text : uint8_t {
   InterfaceLanguage,
   Resume,
   NoResume,
+  BookUnavailable,
   OpenError,
   PositionReadError,
   PositionError,
@@ -162,7 +163,7 @@ enum class Text : uint8_t {
 inline const char* tr(Text key, Language language) {
   static constexpr const char* EN[] = {
       "PagePet Reader", "Books", "Insert a microSD card", "Add .txt or .epub books to the card",
-      "PagePet", "Language", "Resume: %s", "No saved book",
+      "PagePet", "Language", "Resume: %s", "No saved book", "Book unavailable",
       "Could not open this book",
       "Could not read position",
       "Reading position not saved",
@@ -227,7 +228,7 @@ inline const char* tr(Text key, Language language) {
   };
   static constexpr const char* RU[] = {
       "PagePet Reader", "Книги", "Вставьте карту microSD", "Добавьте .txt или .epub на карту",
-      "PagePet", "Язык", "Продолжить: %s", "Нет сохранённой книги",
+      "PagePet", "Язык", "Продолжить: %s", "Нет сохранённой книги", "Книга недоступна",
       "Не удалось открыть книгу",
       "Не удалось прочитать позицию",
       "Место в книге не сохранено",

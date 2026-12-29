@@ -4,6 +4,13 @@ The firmware's core job on Xteink X3 is to let a person return to a book quickly
 
 These priorities describe the intended order, not release dates or claims of completed hardware support.
 
+## Progress and next steps
+
+1. **Resume reading.** Verified in the simulator that Home keeps the filename and offers Retry when the file disappears. Library stays available. Restoring the file at its original path lets the reader resume on the saved page.
+2. **Books with identical names.** Home shows the last book’s folder. Simulator checks cover long Cyrillic paths and verify that the unsaved position warning takes priority.
+3. **EPUB layout changes.** In the simulator, change the typeface near a chapter boundary, sleep, wake and follow a footnote. Returning should show the same passage.
+4. **Hardware checks.** Run the [benchmarks on both X3 variants](X3-BENCHMARK.md). Use open times, page-turn latency and available memory to prioritize fixes before release.
+
 ## 1. Resume the last book
 
 Home now separates Continue reading, Library, PagePet and Settings, while Back opens the saved book in one action. Library browses SD folders with eight resident rows and returns to the selected book after reading. Verify that this path is discoverable without instructions.
@@ -43,6 +50,8 @@ Someone opens a book for a few minutes, reads a few pages and puts the reader aw
 A forward turn after 15 seconds to five minutes on a page earns XP and wardrobe progress. The daily goal defaults to five pages. A new goal of 1–50 pages takes effect the next day. The calendar keeps a 64-day window ending on the most recent completed day and stores the best streak separately.
 
 [PagePet](../README.md#pagepet) shows the dragon reading, smiling at a completed goal or waving after a break. A moon and stars appear at night. The wardrobe unlocks one of 14 items every 250 credited pages up to 3,500. Seven completed goals earn a bookmark that bridges one missed day. The first pages after a broken streak no longer earn its expired bonus.
+
+PagePet shows the XP needed for the next level and keeps counting pages after the daily goal. The Achievements screen lists Night owl, Weekend reader and Marathon. Changing the typeface preserves marathon progress.
 
 The shelf, lamp and chair appear at 300, 600 and 900 pages. Upgrades preserve furniture and unlocked items. Readers add finished books themselves, which works for short stories and books with endnotes after the last chapter.
 

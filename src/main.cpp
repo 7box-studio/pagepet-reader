@@ -292,11 +292,13 @@ bool nextReleased() {
   return input.wasReleased(InputManager::BTN_DOWN) || input.wasReleased(InputManager::BTN_RIGHT);
 }
 
-void drawChrome(Screen view) {
+void drawChrome(Screen view, bool resumable = false) {
   ReaderButtonHints hints{};
   if (view == Screen::Home) {
     if (cardReady) {
-      if (saved.path[0] && card.exists(saved.path)) hints.back = uiText(strings::Text::HintResume);
+      if (saved.path[0]) {
+        hints.back = uiText(resumable ? strings::Text::HintResume : strings::Text::HintRetry);
+      }
       hints.confirm = uiText(strings::Text::HintChoose);
       hints.previous = uiText(strings::Text::HintUp);
       hints.next = uiText(strings::Text::HintDown);
@@ -409,22 +411,43 @@ void focusRow(ui::DisplayTarget& target, int16_t y, int16_t height) {
   target.fill({28, y, 6, height}, ink);
 }
 
+// Keep the end of the folder path visible when books share a long prefix.
+void drawResumeFolder(ui::DisplayTarget& target, const char* slash) {
+  char folder[sizeof(saved.path) + 3]{};
+  char* start = folder + 3;
+  memcpy(start, saved.path, slash - saved.path);
+  target.setFont(ui::kReaderSmallFont);
+  if (target.measureText(0, start, {}).width > 432) {
+    const int available = 432 - target.measureText(0, "...", {}).width;
+    while (*start && target.measureText(0, start, {}).width > available) {
+      ++start;
+      while ((*start & 0xc0) == 0x80) ++start;
+    }
+    start -= 3;
+    memcpy(start, "...", 3);
+  }
+  label(target, 48, 204, 432, start);
+  target.setFont(ui::kReaderFont);
+}
+
 void drawHome() {
   screen = Screen::Home;
   if (!display.getFrameBuffer()) return;
   display.clearScreen();
   auto target = canvas();
   screenTitle(target, uiText(strings::Text::Title));
+  const bool resumable = canResume();
   if (!cardReady) {
     label(target, 40, 138, 448, uiText(mountError));
     smallLabel(target, 40, 184, 448, uiText(strings::Text::CardRetry));
   }
   else {
-    const bool resumable = canResume();
     if (!resumable && selection == ResumeItem) selection = LibraryItem;
     constexpr int rowY[] = {126, 284, 368, 452};
-    const strings::Text names[] = {strings::Text::ContinueReading, strings::Text::Library,
-                                   strings::Text::Companion, strings::Text::DeviceSettings};
+    const auto resumeTitle = saved.path[0] && !resumable ? strings::Text::BookUnavailable
+                                                         : strings::Text::ContinueReading;
+    const strings::Text names[] = {resumeTitle, strings::Text::Library, strings::Text::Companion,
+                                   strings::Text::DeviceSettings};
     for (size_t i = 0; i < HomeItemCount; ++i) {
       if (i == ResumeItem) {
         target.stroke({28, 110, 472, 126}, ui::Paint::solid(ui::Color::Black), 1);
@@ -432,15 +455,17 @@ void drawHome() {
       if (selection == i) focusRow(target, rowY[i] - 16, i == ResumeItem ? 126 : 64);
       label(target, 48, rowY[i], 432, uiText(names[i]));
     }
-    const char* name = strrchr(saved.path, '/');
-    smallLabel(target, 48, 176, 432, resumable ? (name ? name + 1 : saved.path)
-                                            : uiText(strings::Text::NoResume));
+    const char* slash = strrchr(saved.path, '/');
+    const char* name = slash ? slash + 1 : saved.path;
+    smallLabel(target, 48, 176, 432, saved.path[0] ? name : uiText(strings::Text::NoResume));
     if (positionSave == PositionSave::Pending) {
       smallLabel(target, 48, 204, 432, uiText(strings::Text::PositionError));
+    } else if (slash && slash != saved.path) {
+      drawResumeFolder(target, slash);
     }
     if (!petJournalReady) smallLabel(target, 48, 546, 432, uiText(strings::Text::PetPaused));
   }
-  drawChrome(Screen::Home);
+  drawChrome(Screen::Home, resumable);
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
 
@@ -1188,6 +1213,12 @@ void closeBook() {
   else showLibraryError(status);
 }
 
+void resumeBook() {
+  if (!saved.path[0]) return;
+  if (canResume()) openBook(saved.path);
+  else showError(uiText(strings::Text::BookUnavailable), saved.path);
+}
+
 void retryError() {
   // A failed first save may leave no Continue record to reload.
   const SavedState position = saved;
@@ -1763,8 +1794,8 @@ void loop() {
         if (!petJournalReady) syncPet();
         drawCompanion();
       } else if (selection == LibraryItem) openLibrary();
-      else if (canResume()) openBook(saved.path);
-    } else if (input.wasReleased(InputManager::BTN_BACK) && canResume()) openBook(saved.path);
+      else resumeBook();
+    } else if (input.wasReleased(InputManager::BTN_BACK)) resumeBook();
   } else if (!settingsReady && (screen == Screen::Settings || screen == Screen::ReadingSettings)) {
     if (input.wasReleased(InputManager::BTN_BACK)) {
       returnFromSettings();

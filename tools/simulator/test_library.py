@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from client import Backend, save_png
+from client import Backend, gray_frame, save_png
 from demo import ensure_demo
 
 
@@ -74,9 +74,39 @@ def test_focus_retry(binary):
             backend.close()
 
 
+def test_resume_folder(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-resume-") as folder:
+        card = Path(folder)
+        for suffix in ("А", "Б"):
+            parent = card / ("Библиотека" * 5 + suffix)
+            parent.mkdir()
+            (parent / "book.txt").write_text("Reading. " * 500)
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(commands):
+                for command in commands.split():
+                    backend.send(command)
+                    state, frame = backend.ready()
+                assert state["screen"] == "home"
+                return gray_frame(frame)[2]
+
+            first = press("ok ok ok power power")
+            second = press("down ok down ok ok power power")
+            assert first[176:202] == second[176:202]
+            assert first[204:232] != second[204:232]
+            warning = press("ok fail-writes down back back back")
+            assert warning[204:232] != second[204:232]
+            assert any(0 in row[48:480] for row in warning[204:232])
+        finally:
+            backend.close()
+
+
 def main():
     binary = Path(".cache/simulator/pagepet-simulator").resolve()
     test_focus_retry(binary)
+    test_resume_folder(binary)
     with tempfile.TemporaryDirectory(prefix="pagepet-folders-") as folder:
         card = Path(folder)
         nested = card / "A/Проза"
@@ -141,7 +171,26 @@ def main():
             assert state["sleeping"]
             key("power")
             assert state["screen"] == "home" and state["selection"] == 0
-            key("ok")  # visible Continue reading row, not just the Back shortcut
+            key("ok")
+            assert state["screen"] == "reading" and state["character"] == position
+            key("power")
+            key("power")
+            # The file can disappear after Home has offered Continue.
+            book = nested / "книга один.TXT"
+            moved = book.rename(nested / "moved.TXT")
+            key("ok")
+            assert state["screen"] == "error"
+            key("back")
+            assert state["screen"] == "home" and state["selection"] == 1
+            key("ok")
+            assert state["screen"] == "library"
+            key("back")
+            key("back")  # Retry the unavailable book from Home.
+            assert state["screen"] == "error"
+            key("ok")
+            assert state["screen"] == "error"
+            moved.rename(book)
+            key("ok")
             assert state["screen"] == "reading" and state["character"] == position
             assert state["book"] == "/A/Проза/книга один.TXT"
             key("back")
