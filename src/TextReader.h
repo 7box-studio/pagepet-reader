@@ -37,7 +37,7 @@ class TextReader {
             uint32_t savedSpine = 0, Typeface typeface = Typeface::Sans);
   static const freeink::ui::BitmapFont& fontFor(TextSize size, Typeface typeface);
   void close();
-  bool render(freeink::FreeInkDisplay& display);
+  bool render(freeink::FreeInkDisplay& display, const char* action = nullptr, uint32_t actionStart = 0);
   Move next(freeink::FreeInkDisplay& display);
   Move previous(freeink::FreeInkDisplay& display);
   uint32_t page() const { return page_; }

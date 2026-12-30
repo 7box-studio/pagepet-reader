@@ -512,7 +512,7 @@ bool TextReader::readPage(Page& page) {
   return true;
 }
 
-bool TextReader::render(freeink::FreeInkDisplay& display) {
+bool TextReader::render(freeink::FreeInkDisplay& display, const char* action, uint32_t actionStart) {
   if (!display.getFrameBuffer()) return false;
   const uint32_t start = millis();
   Page page{};
@@ -541,11 +541,13 @@ bool TextReader::render(freeink::FreeInkDisplay& display) {
   collectNotes(page);
   if (renderCallback_) renderCallback_();
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
-  Serial.printf("[reader] chapter %lu/%lu page %lu/%lu render=%lums free=%u largest=%u\n",
+  const uint32_t finished = millis();
+  Serial.printf("[reader] chapter %lu/%lu page %lu/%lu render=%lums free=%u largest=%u action=%s total=%lums\n",
                 static_cast<unsigned long>(spine_ + 1), static_cast<unsigned long>(spineCount()),
                 static_cast<unsigned long>(page_ + 1), static_cast<unsigned long>(pageCount()),
-                static_cast<unsigned long>(millis() - start), static_cast<unsigned>(ESP.getFreeHeap()),
-                static_cast<unsigned>(ESP.getMaxAllocHeap()));
+                static_cast<unsigned long>(finished - start), static_cast<unsigned>(ESP.getFreeHeap()),
+                static_cast<unsigned>(ESP.getMaxAllocHeap()), action ? action : "render",
+                static_cast<unsigned long>(finished - (action ? actionStart : start)));
   return true;
 }
 

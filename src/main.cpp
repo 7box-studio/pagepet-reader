@@ -882,7 +882,7 @@ bool mountCard() {
   return true;
 }
 
-void openBook(const char* path) {
+void openBook(const char* path, uint32_t started, const char* action) {
   if (!settingsReady) settingsReady = loadSettings();
   char absolute[128];
   if (snprintf(absolute, sizeof(absolute), "%s%s", path[0] == '/' ? "" : "/", path) >= static_cast<int>(sizeof(absolute))) {
@@ -925,7 +925,7 @@ void openBook(const char* path) {
     return;
   }
   screen = Screen::Reading;
-  if (!reader.render(display)) {
+  if (!reader.render(display, action, started)) {
     char failedPath[sizeof(saved.path)]{};
     snprintf(failedPath, sizeof(failedPath), "%s", reader.path());
     reader.close();
@@ -1077,8 +1077,8 @@ void drawContents(bool missing = false) {
   display.displayBuffer(freeink::FreeInkDisplay::FAST_REFRESH);
 }
 
-bool renderReadingPage() {
-  if (reader.render(display)) return true;
+bool renderReadingPage(const char* action = nullptr, uint32_t started = 0) {
+  if (reader.render(display, action, started)) return true;
   showError(uiText(strings::Text::PageError), reader.path());
   return false;
 }
@@ -1124,6 +1124,7 @@ void drawReadingSettings(bool failed = false) {
 }
 
 bool reflowBook(TextReader::TextSize newSize, TextReader::Typeface newTypeface) {
+  const uint32_t started = millis();
   saveState(true);
   const uint32_t offset = reader.characterOffset();
   const uint32_t spine = reader.spine();
@@ -1136,7 +1137,7 @@ bool reflowBook(TextReader::TextSize newSize, TextReader::Typeface newTypeface) 
     return false;
   }
   screen = Screen::Reading;
-  if (!renderReadingPage()) {
+  if (!renderReadingPage("reflow", started)) {
     reader.close();
     return false;
   }
@@ -1214,12 +1215,14 @@ void closeBook() {
 }
 
 void resumeBook() {
+  const uint32_t started = millis();
   if (!saved.path[0]) return;
-  if (canResume()) openBook(saved.path);
+  if (canResume()) openBook(saved.path, started, "resume");
   else showError(uiText(strings::Text::BookUnavailable), saved.path);
 }
 
 void retryError() {
+  const uint32_t started = millis();
   // A failed first save may leave no Continue record to reload.
   const SavedState position = saved;
   reader.close();
@@ -1235,7 +1238,7 @@ void retryError() {
       saved = position;
       positionSave = PositionSave::RewriteOnResume;
     }
-    openBook(errorPath);
+    openBook(errorPath, started, "retry");
   }
 }
 
@@ -1837,6 +1840,7 @@ void loop() {
       if (status == LibraryBrowser::Status::Ok) drawLibrary();
       else showLibraryError(status);
     } else if (input.wasReleased(InputManager::BTN_CONFIRM) && library.count()) {
+      const uint32_t started = millis();
       const auto* entry = library.selectedEntry();
       if (entry && entry->directory) {
         const auto status = library.enter(card);
@@ -1845,7 +1849,7 @@ void loop() {
       } else {
         char path[LibraryBrowser::PATH_BYTES];
         const auto status = library.selectedPath(path, sizeof(path));
-        if (status == LibraryBrowser::Status::Ok) openBook(path);
+        if (status == LibraryBrowser::Status::Ok) openBook(path, started, "open");
         else showLibraryError(status);
       }
     }
@@ -1860,8 +1864,9 @@ void loop() {
         openSettings(Screen::Reading);
       }
     } else if (previousReleased()) {
+      const uint32_t started = millis();
       const auto move = reader.previous(display);
-      if (move == TextReader::Move::Moved && reader.render(display)) {
+      if (move == TextReader::Move::Moved && reader.render(display, "previous", started)) {
         petRenderedPage();
       } else if (move != TextReader::Move::End) {
         saveState(true);
@@ -1869,12 +1874,13 @@ void loop() {
       }
       saveState();
     } else if (nextReleased()) {
+      const uint32_t started = millis();
       const auto move = reader.next(display);
       if (move == TextReader::Move::Error) {
         saveState(true);
         showError(uiText(strings::Text::PageError), reader.path());
       } else if (move == TextReader::Move::Moved) {
-        if (reader.render(display)) petRenderedPage();
+        if (reader.render(display, "next", started)) petRenderedPage();
         else {
           saveState(true);
           showError(uiText(strings::Text::PageError), reader.path());
@@ -1924,11 +1930,12 @@ void loop() {
       ++contentsSelection;
       drawContents();
     } else if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      const uint32_t started = millis();
       saveState(true);
       const auto result = reader.jumpToContents(display, contentsSelection);
       if (result == TextReader::JumpResult::Opened) {
         screen = Screen::Reading;
-        if (renderReadingPage()) {
+        if (renderReadingPage("contents", started)) {
           petRenderedPage();
           saveState(true);
         }

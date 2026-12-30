@@ -732,6 +732,21 @@ def test_contents(binary):
         finally:
             backend.close()
 
+        # Both pipe readers have finished. The missing target must not produce
+        # a jump measurement, and menu redraws must not count as page turns.
+        actions = []
+        while not backend.logs.empty():
+            line = backend.logs.get_nowait()
+            if not line.startswith("[reader] chapter "):
+                continue
+            timing = re.search(r"render=(\d+)ms .* action=(\w+) total=(\d+)ms$", line)
+            assert timing, line
+            render, action, total = timing.groups()
+            assert int(total) >= int(render), line
+            actions.append(action)
+        assert actions == ["open", "render", "contents", "next", "next", "previous", "previous",
+                           "resume", "reflow", "reflow", "resume", "contents", "contents", "open", "open"], actions
+
 
 def test_pet_calendar(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-calendar-") as folder:

@@ -43,8 +43,12 @@ For every fixture and controller, record:
 The firmware logs page timing in this form at 115200 baud:
 
 ```text
-[reader] chapter 2/18 page 12/34 render=123ms free=... largest=...
+[reader] chapter 2/18 page 12/34 render=123ms free=... largest=... action=next total=148ms
 ```
+
+Use `total` for successful Library opens (`open`), Home resumes (`resume`), error retries (`retry`), book page turns (`next`, `previous`), Contents jumps (`contents`) and text reflow (`reflow`). It starts when the firmware handles the action and ends when the blocking display update returns. It includes any cache building and chapter loading. It excludes button debounce and work after the refresh. Record cold and warm runs separately.
+
+`render` measures only the final page rendering and display update. For `action=render`, including menu returns and footnote views, only this interval is timed and `total` equals `render`. Exclude these rows from navigation measurements. Failed actions have no successful page timing.
 
 Copy the largest observed `render`, the lowest `free`, and the lowest `largest` values into the test notes. Measure cache size on the card after the build and after a warm reopen.
 
