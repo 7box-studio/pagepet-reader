@@ -179,7 +179,19 @@ bool TextReader::readIndex(size_t bytes) {
   if (!indexMemory_) { status_ = BookStatus::OutOfMemory; return false; }
   indexArena_.init(indexMemory_.get(), bytes);
   status_ = cacheReader_.open(cache_, cacheName_, generation_, indexArena_);
-  return status_ == BookStatus::Ok && !cacheReader_.isPartial();
+  if (status_ != BookStatus::Ok || cacheReader_.isPartial()) return false;
+  // pageForChar uses binary search. Check the resident index before seeking,
+  // allowing equal offsets for pages without additional text.
+  uint32_t previous = 0;
+  for (uint32_t i = 0; i < cacheReader_.pageCount(); ++i) {
+    const uint32_t start = cacheReader_.charStart(i);
+    if (start < previous || start > cacheReader_.totalChars()) {
+      status_ = BookStatus::Stale;
+      return false;
+    }
+    previous = start;
+  }
+  return true;
 }
 
 bool TextReader::prepareCache(freeink::FreeInkDisplay& display, uint32_t chapter, const char* noteHref) {
@@ -503,6 +515,9 @@ bool TextReader::readPage(Page& page) {
   noteCount_ = 0;
   pageArena_.reset();
   status_ = cacheReader_.readPage(page_, pageArena_, &page);
+  if (status_ == BookStatus::Ok && page.charStart != cacheReader_.charStart(page_)) {
+    status_ = BookStatus::Stale;
+  }
   if (status_ != BookStatus::Ok) {
     // A valid footer can still surround a damaged page blob. Retrying must
     // rebuild it instead of repeatedly accepting the same broken index.

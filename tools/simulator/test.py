@@ -152,6 +152,62 @@ def test_position_writes(binary):
             backend.close()
 
 
+def test_page_index_recovery(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-index-") as folder:
+        card = Path(folder)
+        (card / "book.txt").write_text("".join(f"Paragraph {i}. A quiet morning.\n" for i in range(500)))
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(commands):
+                for command in commands.split():
+                    backend.send(command)
+                    state, frame = backend.ready()
+                return state, frame
+
+            source, reference = press("ok ok down down")
+            assert source["page"] == 2 and source["pages"] > 4
+            press("back restart")
+            record = card / ".pagepet/state.dat"
+            saved = record.read_bytes()
+            cache, = (card / ".pagepet/cache").glob("*/*.fibp")
+            original = cache.read_bytes()
+            # FIBP stores (blob offset, character) pairs before the anchors.
+            index, count = struct.unpack_from("<II", original, len(original) - 24)
+            assert count == source["pages"]
+
+            def check_page(commands):
+                state, frame = press(commands)
+                assert state["screen"] == "reading" and state["character"] == source["character"]
+                assert frame == reference and record.read_bytes() == saved
+                assert cache.read_bytes() == original
+
+            for page, invalid in ((count - 1, 0xffffffff), (source["page"], 0)):
+                damaged = bytearray(original)
+                struct.pack_into("<I", damaged, index + 8 * page + 4, invalid)
+                cache.write_bytes(damaged)
+                # A failed rebuild must not replace Continue with another page.
+                assert press("fail-writes back")[0]["screen"] == "error"
+                assert record.read_bytes() == saved
+                assert not list(cache.parent.glob("*.part"))
+                check_page("allow-writes ok")
+                check_page("restart back")
+                press("back restart")
+
+            # A plausible but wrong next offset still disagrees with the page blob.
+            damaged = bytearray(original)
+            entry = index + 8 * (source["page"] + 1) + 4
+            struct.pack_into("<I", damaged, entry, struct.unpack_from("<I", original, entry)[0] + 1)
+            cache.write_bytes(damaged)
+            assert press("back down")[0]["screen"] == "error"
+            assert not cache.exists()
+            check_page("ok")
+            check_page("restart back")
+        finally:
+            backend.close()
+
+
 def test_interrupted_recovery(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-recovery-") as folder:
         card = Path(folder)
@@ -1752,6 +1808,7 @@ def main():
         finally:
             backend.close()
     test_position_writes(binary)
+    test_page_index_recovery(binary)
     test_interrupted_recovery(binary)
     test_settings_read_errors(binary)
     test_position_read_errors(binary)
