@@ -54,6 +54,18 @@ Copy the largest observed `render`, the lowest `free`, and the lowest `largest` 
 
 For both TXT sizes, compare three warm opens with the previous firmware on the same card. Record the median Confirm-to-page time and the new `[reader] TXT fingerprint=…ms` time separately. An unchanged book should produce no layout log. With the device off, edit a visible word in place, preserving the byte count and modification time. Resume and check for one rebuild, the new text, and a cache hit on the following open. Ordinary page turns should produce no fingerprint log.
 
+### Summarize serial logs
+
+Save one capture per controller, firmware, book and scenario. Keep cold opens, warm opens, ordinary turns and chapter crossings in separate files. For a warm TXT run, capture three opens of the same book. Start and stop at complete lines. Then run this command from the repository root with Python 3.8 or later.
+
+```sh
+python3 tools/summarize_x3.py UC8253-txt-warm.log UC8279d-txt-warm.log > timings.csv
+```
+
+Each CSV row covers one operation in one file. Check the sample count before comparing medians. Navigation rows report median and maximum `total`, maximum `render` and the lowest memory readings in bytes. The `render` and `legacy-render` rows only measure rendering. Older firmware needs a separate manual measurement for button-to-page time.
+
+Look for `fingerprint` on TXT opens and check for unexpected `catalog-Ok` or `layout-Ok` rows on warm runs. Build attempts are grouped by status, including failed attempts. Their durations and fingerprint times can overlap the navigation measurement, so do not add them to it. The script rejects captures without page samples and flags malformed timing records before writing any CSV. Measure cache size separately on the card.
+
 ## Button path to verify
 
 Home → Library → Up/Down → Confirm enters folders or opens a book. Back from reading returns to its folder with the book selected; Back from a folder selects that folder in its parent, and Back from the root returns Home. Continue reading on Home (or Back as a shortcut) resumes the saved full path. In Reading, Confirm opens the reading menu on pages with footnotes or in books with contents. Select Reading settings there to test both sizes. On books without these menu items, Confirm opens text settings directly. Up/Down previews a size and Confirm applies it. Error screen: Confirm retries, Back returns Home. Power enters sleep; releasing the power button after wake must not trigger a second sleep.

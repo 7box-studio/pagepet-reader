@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+python3 test/host/test_x3_summary.py
 reader_test_dir=$(mktemp -d /tmp/pagepet-reader-tests.XXXXXX)
 trap 'rm -rf "$reader_test_dir"' EXIT
 sdk=third_party/freeink-sdk/libs/book/FreeInkBook
