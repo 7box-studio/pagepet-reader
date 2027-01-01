@@ -69,6 +69,8 @@ class TextReader {
                    const char* noteHref = nullptr);
   bool restorePage(freeink::FreeInkDisplay& display, uint32_t spine, uint32_t page,
                    uint32_t character);
+  bool seekPage(uint32_t character);
+  freeink::book::BookStatus decodePage(uint32_t index, freeink::book::Page& page);
   bool readPage(freeink::book::Page& page);
   void collectNotes(const freeink::book::Page& page);
   Move moveChapter(freeink::FreeInkDisplay& display, bool forward);

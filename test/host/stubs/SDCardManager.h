@@ -18,6 +18,7 @@ inline std::filesystem::path failedSize;
 inline bool failPartRename = false;
 inline bool online = true;
 inline uint32_t sourceReads = 0;
+inline uint32_t fileReads = 0;
 inline uint32_t fileOpens = 0;
 inline uint32_t directoryPasses = 0;
 }
@@ -73,6 +74,7 @@ class FsFile {
   uint32_t curPosition() { return ftell(file_.get()); }
   int32_t read(void* data, uint32_t size) {
     if (!hostsd::online || !file_ || path_ == hostsd::failedRead) return -1;
+    ++hostsd::fileReads;
     if (source_) ++hostsd::sourceReads;
     return fread(data, 1, size, file_.get());
   }

@@ -94,7 +94,7 @@ After an interrupted save, leave any `.bak` files in `.pagepet` in place. The re
 
 If you see **Could not read position**, check the microSD card and press **Retry**. The reader waits for access to the saved position before opening the book. This protects a newer page from being replaced by an older backup. If the error affects Continue reading at startup, Home offers Retry until the record is accessible.
 
-When opening a chapter, the reader rebuilds its page index if character offsets go backwards or exceed the chapter length. If a cached page disagrees with the index while turning pages, press **Retry** to rebuild the cache and return to the last displayed page.
+When opening a chapter, the reader rebuilds its page index if character offsets go backwards or exceed the chapter length. If the saved position falls inside a cached page, the reader also checks where the next page starts. If the index disagrees with the cached pages when resuming or turning a page, press **Retry** to rebuild the cache and return to the last displayed page.
 
 On each TXT open, the reader scans the file in 1 KiB chunks to detect edits even when its name, size and timestamp stay the same. A matching cache skips layout. Ordinary turns read only the cached pages.
 

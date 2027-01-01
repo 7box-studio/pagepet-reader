@@ -278,8 +278,8 @@ bool TextReader::openChapter(freeink::FreeInkDisplay& display, uint32_t chapter,
   pageMemory_.reset(new (std::nothrow) uint8_t[PAGE_BYTES]);
   if (!pageMemory_) { status_ = BookStatus::OutOfMemory; return false; }
   pageArena_.init(pageMemory_.get(), PAGE_BYTES);
+  if (!seekPage(character)) return false;
   spine_ = chapter;
-  page_ = cacheReader_.pageForChar(character);
   // Retain a valid resume offset inside the page across repeated reflows.
   character_ = character <= cacheReader_.totalChars() ? character : cacheReader_.charStart(page_);
   return true;
@@ -427,7 +427,7 @@ TextReader::JumpResult TextReader::openNote(freeink::FreeInkDisplay& display, si
     }
     return JumpResult::Missing;
   }
-  page_ = cacheReader_.pageForChar(offset);
+  if (!seekPage(offset)) return JumpResult::Error;
   character_ = cacheReader_.charStart(page_);
   noteFirstPage_ = page_;
   inNote_ = true;
@@ -506,30 +506,51 @@ TextReader::JumpResult TextReader::jumpToContents(freeink::FreeInkDisplay& displ
     }
     return JumpResult::Missing;
   }
-  page_ = item.hasFragment ? cacheReader_.pageForChar(offset) : 0;
+  if (item.hasFragment) {
+    if (!seekPage(offset)) return JumpResult::Error;
+  } else {
+    page_ = 0;
+  }
   character_ = offset;
   progressPage_ += 2;
   return JumpResult::Opened;
 }
 
-bool TextReader::readPage(Page& page) {
+bool TextReader::seekPage(uint32_t character) {
+  const uint32_t target = cacheReader_.pageForChar(character);
+  // A shifted index entry can put a saved character on the preceding
+  // page, whose own start still matches. Verify the upper bound only
+  // for seeks inside a cached page, reusing the render buffer.
+  if (reusedCache_ && target + 1 < pageCount() && character > cacheReader_.charStart(target)) {
+    Page next{};
+    const auto result = decodePage(target + 1, next);
+    // A genuinely oversized neighbor must not block this page.
+    if (result != BookStatus::Ok && result != BookStatus::OutOfMemory) {
+      status_ = result;
+      return false;
+    }
+  }
+  page_ = target;
+  return true;
+}
+
+BookStatus TextReader::decodePage(uint32_t index, Page& page) {
   noteCount_ = 0;
   pageArena_.reset();
-  status_ = cacheReader_.readPage(page_, pageArena_, &page);
-  if (status_ == BookStatus::Ok && page.charStart != cacheReader_.charStart(page_)) {
-    status_ = BookStatus::Stale;
+  auto result = cacheReader_.readPage(index, pageArena_, &page);
+  if (result == BookStatus::Ok && page.charStart != cacheReader_.charStart(index)) {
+    result = BookStatus::Stale;
   }
-  if (status_ != BookStatus::Ok) {
-    // A valid footer can still surround a damaged page blob. Retrying must
-    // rebuild it instead of repeatedly accepting the same broken index.
-    // Corrupt record counts can exhaust the fixed decode arena before
-    // bounds checks run. Keep fresh builds if the page really is too large.
-    if (status_ == BookStatus::Stale || (reusedCache_ && status_ == BookStatus::OutOfMemory)) {
-      cache_.remove(cacheName_);
-    }
-    return false;
-  }
-  return true;
+  if (result == BookStatus::Stale) cache_.remove(cacheName_);
+  return result;
+}
+
+bool TextReader::readPage(Page& page) {
+  status_ = decodePage(page_, page);
+  // Corrupt record counts can exhaust the fixed decode arena before
+  // bounds checks run. Keep fresh builds if the page really is too large.
+  if (reusedCache_ && status_ == BookStatus::OutOfMemory) cache_.remove(cacheName_);
+  return status_ == BookStatus::Ok;
 }
 
 bool TextReader::render(freeink::FreeInkDisplay& display, const char* action, uint32_t actionStart) {

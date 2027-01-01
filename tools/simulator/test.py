@@ -180,6 +180,7 @@ def test_page_index_recovery(binary):
             def check_page(commands):
                 state, frame = press(commands)
                 assert state["screen"] == "reading" and state["character"] == source["character"]
+                assert state["page"] == source["page"]
                 assert frame == reference and record.read_bytes() == saved
                 assert cache.read_bytes() == original
 
@@ -192,6 +193,18 @@ def test_page_index_recovery(binary):
                 assert record.read_bytes() == saved
                 assert not list(cache.parent.glob("*.part"))
                 check_page("allow-writes ok")
+                check_page("restart back")
+                press("back restart")
+
+            # Both changes leave the index sorted. Moving the saved start
+            # forward makes binary search select the intact preceding page.
+            for shift in (-1, 1):
+                damaged = bytearray(original)
+                struct.pack_into("<I", damaged, index + 8 * source["page"] + 4, source["character"] + shift)
+                cache.write_bytes(damaged)
+                assert press("back")[0]["screen"] == "error"
+                assert record.read_bytes() == saved
+                check_page("ok")
                 check_page("restart back")
                 press("back restart")
 
@@ -667,7 +680,9 @@ def test_reflow_near_chapter_end(binary):
             source, _ = press("up")
             assert source["page"] == source["pages"] - 1 and source["character"] > 0
             assert press("ok down down ok")[0]["screen"] == "settings"
+            before = set(card.glob(".pagepet/cache/*/*.fibp"))
             changed, reference = press("down down down ok")
+            cache, = set(card.glob(".pagepet/cache/*/*.fibp")) - before
             assert changed["screen"] == "reading" and changed["typeface"] == 2
             assert changed["chapter"] == 1 and changed["character"] == source["character"]
             # The character is now inside a different page, not at its start.
@@ -686,6 +701,21 @@ def test_reflow_near_chapter_end(binary):
             check_return("back")
             assert press("ok ok")[0]["screen"] == "note"
             check_return("restart back")
+
+            # A neighbor that exceeds the decode budget must not block
+            # resume inside this page. Retry repairs it on the actual turn.
+            press("restart")
+            original = cache.read_bytes()
+            index, = struct.unpack_from("<I", original, len(original) - 24)
+            blob, = struct.unpack_from("<I", original, index + 8 * (changed["page"] + 1))
+            damaged = bytearray(original)
+            struct.pack_into("<H", damaged, blob + 4, 0xffff)
+            cache.write_bytes(damaged)
+            check_return("back")
+            assert cache.read_bytes() == damaged
+            assert press("down")[0]["screen"] == "error"
+            check_return("ok")
+            assert cache.read_bytes() == original
 
             # Page turns expose the actual boundaries of the reflowed page.
             following, _ = press("down")

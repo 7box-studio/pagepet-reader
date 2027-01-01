@@ -77,6 +77,11 @@ int main(int argc, char** argv) {
     assert(hostsd::fileOpens - warmOpens == 3);  // source, catalog and chapter
     assert(reader.indexCapacity() == 4096);
     assert(display.loans == loans); // warm open does no layout or catalog build
+    const auto turnReads = hostsd::fileReads;
+    assert(reader.previous(display) == Move::Moved && reader.render(display));
+    assert(reader.next(display) == Move::Moved && reader.render(display));
+    assert(hostsd::fileReads - turnReads == 2);  // one cached page per turn, no lookahead
+    assert(reader.page() == savedPage && reader.characterOffset() == offset);
     reader.close();
     assert(open(name, offset, 1, TextReader::TextSize::Small));
     assert(reader.spine() == 1 && reader.characterOffset() <= offset);
