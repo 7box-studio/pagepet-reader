@@ -14,7 +14,7 @@ CPPFLAGS := -DPAGEPET_SIMULATOR=1 -DFREEINK_BOOK_SMALL=1 \
   -I$(FONT)/include -I$(FONT)/third_party/stb -isystem $(UI)/include -I$(PET)/include
 CXXFLAGS := -O0 -g -std=c++17 -Wall -Wextra -Werror -MMD -MP
 CFLAGS := -O1 -g -std=c99 -MMD -MP
-SOURCES := tools/simulator/runner.cpp src/BookFormat.cpp src/Storage.cpp src/TextReader.cpp src/ReaderChrome.cpp src/LibraryBrowser.cpp \
+SOURCES := tools/simulator/runner.cpp src/BookFormat.cpp src/Storage.cpp src/ReadingPositions.cpp src/TextReader.cpp src/ReaderChrome.cpp src/LibraryBrowser.cpp \
   $(SDK)/src/BookCatalog.cpp $(SDK)/src/epub/ZipCatalog.cpp $(SDK)/src/epub/XmlSax.cpp \
   $(SDK)/src/epub/PackageParsers.cpp $(SDK)/src/epub/ImageProbe.cpp $(SDK)/src/text/EntityFilter.cpp \
   $(SDK)/src/text/Hyphenator.cpp $(SDK)/src/css/Css.cpp $(SDK)/src/layout/ChapterLayout.cpp \

@@ -69,7 +69,9 @@ def test_focus_retry(binary):
 
             # Cancelling a failed return must also cancel its pending selection.
             assert press("card-off back back")["screen"] == "home"
-            check_focus(press("card-on ok"), "/", "Another", 0)
+            # Home asks for a remount before allowing access to a new card.
+            assert press("card-on ok")["screen"] == "home"
+            check_focus(press("ok"), "/", "Another", 0)
         finally:
             backend.close()
 

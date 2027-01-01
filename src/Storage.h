@@ -3,6 +3,7 @@
 #include <BookStorage.h>
 #include <SDCardManager.h>
 
+#include <cstddef>
 #include <cstdint>
 
 class SdBookSource final : public freeink::book::BookSource {
@@ -45,7 +46,22 @@ class SdCache final : public freeink::book::CacheStorage {
 };
 
 uint32_t bookIdFor(const char* path);
-enum class RecordStatus { Valid, Invalid, Missing, IoError };
+uint32_t recordChecksum(const void* data, size_t size);
+enum class RecordStatus : uint8_t { Valid, Invalid, Missing, IoError };
+
+template <size_t Capacity, typename Decode>
+RecordStatus readRecord(SDCardManager& card, const char* path, Decode decode) {
+  FsFile file = card.open(path, O_RDONLY);
+  if (!file) return card.exists(path) ? RecordStatus::IoError : RecordStatus::Missing;
+  if (file.isDirectory()) return RecordStatus::IoError;
+  const auto size = file.size();
+  if (file.getError()) return RecordStatus::IoError;
+  if (size > Capacity) return RecordStatus::Invalid;
+  uint8_t bytes[Capacity];
+  if (file.read(bytes, size) != static_cast<int32_t>(size) || file.getError()) return RecordStatus::IoError;
+  return decode(bytes, size) ? RecordStatus::Valid : RecordStatus::Invalid;
+}
+
 // Only called when both the primary and its backup exist. Must not apply the record.
-using CheckRecord = RecordStatus (*)(const char* path);
+using CheckRecord = RecordStatus (*)(SDCardManager& card, const char* path);
 bool writeAtomic(SDCardManager& card, const char* path, const void* data, size_t size, CheckRecord check);

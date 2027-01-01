@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include <SDCardManager.h>
 #include <cstdio>
-#include "ReadingState.h"
+#include "Storage.h"
 
 // Only opened from PagePet. Fixed-size records allow direct paging and a
 // single record on the stack, regardless of the number of finished books.
@@ -28,7 +28,7 @@ inline bool readCount(FsFile& file, uint32_t& count) {
 
 inline bool readNext(FsFile& file, Entry& entry) {
   return file.read(&entry, sizeof(entry)) == sizeof(entry) && !file.getError() &&
-         entry.checksum == readingStateChecksum(&entry, offsetof(Entry, checksum)) &&
+         entry.checksum == recordChecksum(&entry, offsetof(Entry, checksum)) &&
          entry.name[0] && memchr(entry.name, 0, sizeof(entry.name));
 }
 
@@ -50,7 +50,7 @@ inline Result add(SDCardManager& card, uint32_t fingerprint, const char* bookPat
   entry.fingerprint = fingerprint;
   const char* slash = strrchr(bookPath, '/');
   snprintf(entry.name, sizeof(entry.name), "%s", slash ? slash + 1 : bookPath);
-  entry.checksum = readingStateChecksum(&entry, offsetof(Entry, checksum));
+  entry.checksum = recordChecksum(&entry, offsetof(Entry, checksum));
   // An interrupted partial tail is invisible and gets overwritten on retry.
   if (!file.seekSet(count * sizeof(Entry)) ||
       file.write(reinterpret_cast<const uint8_t*>(&entry), sizeof(entry)) != sizeof(entry) ||

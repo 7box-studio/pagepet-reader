@@ -19,7 +19,7 @@ for vendor in miniz_impl expat_xmlparse expat_xmlrole expat_xmltok unibreak_impl
   cc -O1 -g -std=c99 "${reader_sanitize_flags[@]}" "${includes[@]}" -c "$sdk/src/vendor/$vendor.c" -o "$reader_test_dir/$vendor.o"
   objects+=("$reader_test_dir/$vendor.o")
 done
-sources=(src/BookFormat.cpp src/Storage.cpp src/TextReader.cpp test/host/test_reader.cpp
+sources=(src/BookFormat.cpp src/Storage.cpp src/ReadingPositions.cpp src/TextReader.cpp test/host/test_reader.cpp
   "$sdk/src/BookCatalog.cpp" "$sdk/src/epub/ZipCatalog.cpp" "$sdk/src/epub/XmlSax.cpp"
   "$sdk/src/epub/PackageParsers.cpp" "$sdk/src/epub/ImageProbe.cpp" "$sdk/src/text/EntityFilter.cpp"
   "$sdk/src/text/Hyphenator.cpp" "$sdk/src/css/Css.cpp" "$sdk/src/layout/ChapterLayout.cpp"

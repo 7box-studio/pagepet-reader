@@ -130,7 +130,8 @@ void emitFrame() {
 }
 
 void shutdownApplication() {
-  if (!sleeping && reader.path()[0]) saveState(true);
+  if (sleeping) return;  // enterSleep already closed the card.
+  saveState(true);
   savePet();
   reader.close();
 }
@@ -142,6 +143,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   hostsd::root = std::filesystem::canonical(argv[1]);
+  hostsd::online = std::getenv("PAGEPET_SIM_CARD_OFF") == nullptr;
   if (const char* battery = std::getenv("PAGEPET_SIM_BATTERY")) {
     if (std::string(battery) == "unknown") {
       hostbattery::sample.percentageKnown = false;
@@ -163,8 +165,11 @@ int main(int argc, char** argv) {
   std::string command;
   while (std::getline(std::cin, command)) {
     if (command == "quit") break;
-    if (command == "restart" || (command == "power" && sleeping)) {
-      shutdownApplication();
+    if (command == "restart" || command == "power-loss" || (command == "power" && sleeping)) {
+      if (command == "power-loss") reader.close();  // Release host files without saving RAM state.
+      else shutdownApplication();
+      if (hostsd::online) unsetenv("PAGEPET_SIM_CARD_OFF");
+      else setenv("PAGEPET_SIM_CARD_OFF", "1", 1);
       execv(argv[0], argv); // wake resets globals exactly as a real MCU reset does
       perror("restart simulator");
       return 1;

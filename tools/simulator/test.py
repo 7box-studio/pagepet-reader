@@ -152,6 +152,61 @@ def test_position_writes(binary):
             backend.close()
 
 
+def test_card_change(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-card-change-") as folder:
+        card = Path(folder)
+        book = card / "book.txt"
+        book.write_text("The dragon reads. " * 1500)
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(commands):
+                for command in commands.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            # Retrying before the book returns must not discard the newer page
+            # in RAM when the card still has our last successful checkpoint.
+            page = press("up ok ok down ok back down ok ok down down")
+            assert page["character"] > 0 and page["language"] == 1
+            assert press("card-off down")["screen"] == "error"
+            moved = book.rename(card / "moved.txt")
+            assert press("card-on ok ok")["screen"] == "error"
+            moved.rename(book)
+            restored = press("ok")
+            assert restored["screen"] == "reading" and restored["character"] == page["character"]
+            assert press("power power back")["character"] == page["character"]
+
+            # A different card can have a book at the very same path, but
+            # no Continue record. Do not import the other card's position.
+            assert press("down card-off down")["screen"] == "error"
+            data = card / ".pagepet"
+            data.rename(card / ".original")
+            fresh = press("card-on ok")
+            assert fresh["screen"] == "reading" and fresh["page"] == 0
+            assert fresh["petPages"] == 0 and fresh["language"] == 0
+
+            # Cancelling the error must also stop any pending writes to an
+            # unverified card, including the implicit save on sleep.
+            assert press("advance down down card-off down back")["screen"] == "home"
+            data.rename(card / ".second")
+            data.mkdir()
+            assert press("card-on power")["sleeping"]
+            assert not list(data.iterdir())
+            assert press("power")["selection"] == 1
+
+            # A reset must not silently reinsert the simulated card.
+            assert not press("card-off power power")["card"]
+            assert not press("restart")["card"]
+            assert press("card-on ok ok")["screen"] == "library"
+            assert press("ok down")["page"] == 1
+            assert press("power-loss back")["page"] == 0  # last committed page
+        finally:
+            backend.close()
+
+
 def test_page_index_recovery(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-index-") as folder:
         card = Path(folder)
@@ -1850,6 +1905,7 @@ def main():
         finally:
             backend.close()
     test_position_writes(binary)
+    test_card_change(binary)
     test_page_index_recovery(binary)
     test_interrupted_recovery(binary)
     test_settings_read_errors(binary)

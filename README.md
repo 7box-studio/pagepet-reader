@@ -86,7 +86,7 @@ EPUB uses the existing FreeInkBook streaming engine. First open creates a contai
 
 Reading positions store the chapter and character offset and survive changes to text size and typeface. Existing TXT saves are migrated automatically. Replacing an EPUB at the same path invalidates pages using its ZIP directory, including entry CRCs.
 
-If you see **Reading position not saved** in Library or on Home, reopen the book and close it again once the card is writable. The reader also retries before sleep. If a card error appears, reinsert the same card and press **Retry**. Positions held only in memory are lost when the reader powers down.
+If you see **Reading position not saved** in Library or on Home, reopen the book and close it again once the card is writable. The reader also retries before sleep. After removing the card, reinsert it and press **Retry** before sleep. If you returned Home, press Confirm there to reconnect. A temporarily missing book keeps its pending position as long as the last saved Continue record still matches. Positions held only in memory are lost when the reader powers down.
 
 When switching books, the reader saves the previous book’s position before replacing the Continue reading record. If that save fails, you can still switch between those two books. Opening a third book requires a successful save. Press **Retry** after fixing the card or **Home** to return to the last book via Continue reading.
 
@@ -174,7 +174,7 @@ On Linux/macOS, run from the repository:
 
 Requires `make`, C/C++ compilers and Python 3 with Tk. The first launch builds a native executable; subsequent launches rebuild only changed files. The window runs the actual application in `src/main.cpp`, including menus, PagePet, reading, text settings and saved positions. It displays the real 528×792 portrait framebuffer. Hardware adapters are included only in the computer build and add nothing to the X3 firmware.
 
-Use Up/Down (or Left/Right), Enter and Escape/Backspace as the device buttons. **Power** simulates sleep and wake; **Restart** resets the process and reloads state. The simulator can also disconnect/reconnect the virtual card, advance reading time by 30 seconds for PagePet checks, and export the screen as PNG.
+Use Up/Down (or Left/Right), Enter and Escape/Backspace as the device buttons. **Power** simulates sleep and wake; **Restart** saves pending changes and reloads the process. The virtual card stays disconnected across sleep and restart until you insert it again. For automated tests, the backend command `power-loss` restarts without saving pending changes. The simulator can also disconnect/reconnect the virtual card, advance reading time by 30 seconds for PagePet checks, and export the screen as PNG.
 
 Four front-button controls below the display match the labels on the screen. The battery controls set the simulated percentage and charging state (initially 82%, unplugged); these are test values, independent of the computer's own battery. Battery state survives simulated sleep/restart.
 

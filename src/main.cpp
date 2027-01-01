@@ -21,7 +21,7 @@
 #include "Strings.h"
 #include "TextReader.h"
 #include "BookFormat.h"
-#include "ReadingState.h"
+#include "ReadingPositions.h"
 #include "ReaderChrome.h"
 #include "LibraryBrowser.h"
 #include "PetCalendar.h"
@@ -32,20 +32,14 @@
 namespace {
 namespace ui = freeink::ui;
 
-constexpr char STATE_PATH[] = "/.pagepet/state.dat";
-constexpr char POSITIONS_DIR[] = "/.pagepet/positions";
 constexpr char PET_PATH[] = "/.pagepet/pet.dat";
 constexpr char PET_BACKUP_PATH[] = "/.pagepet/pet.dat.bak";
 constexpr char SETTINGS_PATH[] = "/.pagepet/settings.dat";
-constexpr uint32_t STATE_MAGIC = READING_STATE_MAGIC;
-constexpr uint32_t STATE_VERSION = READING_STATE_VERSION;
 constexpr uint32_t SETTINGS_MAGIC = 0x50504c31;
 constexpr uint32_t SETTINGS_VERSION = 3;
 enum HomeItem : uint8_t { ResumeItem, LibraryItem, PetItem, SettingsItem, HomeItemCount };
 enum PetMenuItem : uint8_t { CalendarItem, AccessoriesItem, AchievementsItem, ShelfItem, PetMenuCount };
 enum SettingsItemIndex : uint8_t { LanguageItem, ReadingStyleItem, ClockItem, SettingsItemCount };
-
-using SavedState = ReadingState;
 
 struct SavedSettings {
   uint32_t magic;
@@ -55,13 +49,6 @@ struct SavedSettings {
   uint32_t typeface;
   uint32_t checksum;
 };
-
-uint32_t checksum(const void* data, size_t size) {
-  uint32_t hash = 2166136261u;
-  const auto* bytes = static_cast<const uint8_t*>(data);
-  for (size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * 16777619u;
-  return hash;
-}
 
 const auto& pins = BoardConfig::XTEINK_X3.display;
 freeink::FreeInkDisplay display(pins.sclk, pins.mosi, pins.cs, pins.dc, pins.rst, pins.busy);
@@ -240,9 +227,8 @@ Screen screen = Screen::Home;
 bool cardReady = false;
 strings::Text mountError = strings::Text::NoCard;
 size_t selection = LibraryItem;
-SavedState saved{};
-// One extra record lets the reader switch books during a temporary SD failure.
-SavedState pendingArchive{};
+ReadingPositions positions;
+const ReadingState& saved = positions.current();
 strings::Language language = strings::Language::English;
 TextReader::TextSize textSize = TextReader::TextSize::Standard;
 TextReader::Typeface typeface = TextReader::Typeface::Sans;
@@ -255,9 +241,6 @@ size_t settingsSelection = LanguageItem;
 strings::Language pendingLanguage = strings::Language::English;
 bool settingsReady = false;
 bool readingStyleUnsaved = false;
-enum class PositionSave : uint8_t { Clean, RewriteOnResume, Pending };
-PositionSave positionSave = PositionSave::Clean;
-uint32_t lastStateWriteMs = 0;
 bool wakePowerReleasePending = true;
 char errorText[64]{};
 char errorPath[sizeof(saved.path)]{};
@@ -386,6 +369,14 @@ void drawError(const char* message) {
 void showError(const char* message, const char* path = nullptr) {
   errorIsLibrary = false;
   snprintf(errorPath, sizeof(errorPath), "%s", path ? path : "");
+  // After card removal even Back and Sleep must wait for a fresh mount
+  // before writing the pending position or PagePet journal.
+  if (cardReady && !card.exists("/.pagepet")) {
+    reader.close();
+    card.shutdown();
+    cardReady = false;
+    mountError = strings::Text::NoCard;
+  }
   drawError(message);
 }
 
@@ -458,7 +449,7 @@ void drawHome() {
     const char* slash = strrchr(saved.path, '/');
     const char* name = slash ? slash + 1 : saved.path;
     smallLabel(target, 48, 176, 432, saved.path[0] ? name : uiText(strings::Text::NoResume));
-    if (positionSave == PositionSave::Pending) {
+    if (positions.pending()) {
       smallLabel(target, 48, 204, 432, uiText(strings::Text::PositionError));
     } else if (slash && slash != saved.path) {
       drawResumeFolder(target, slash);
@@ -475,7 +466,7 @@ void drawLibrary() {
   auto target = canvas();
   screenTitle(target, uiText(strings::Text::Library));
   smallLabel(target, 28, 96, 472, library.path());
-  if (positionSave == PositionSave::Pending) {
+  if (positions.pending()) {
     smallLabel(target, 28, 122, 472, uiText(strings::Text::PositionError));
   }
   if (!library.count()) {
@@ -533,99 +524,16 @@ void openLibrary() {
   else showLibraryError(status);
 }
 
-template <size_t Capacity, typename Decode>
-RecordStatus readRecord(const char* path, Decode decode) {
-  FsFile file = card.open(path, O_RDONLY);
-  if (!file) return card.exists(path) ? RecordStatus::IoError : RecordStatus::Missing;
-  if (file.isDirectory()) return RecordStatus::IoError;
-  const auto size = file.size();
-  if (file.getError()) return RecordStatus::IoError;
-  if (size > Capacity) return RecordStatus::Invalid;
-  uint8_t bytes[Capacity];
-  if (file.read(bytes, size) != static_cast<int32_t>(size) || file.getError()) return RecordStatus::IoError;
-  return decode(bytes, size) ? RecordStatus::Valid : RecordStatus::Invalid;
-}
-
-RecordStatus readState(const char* path, SavedState& state, bool* legacy = nullptr) {
-  return readRecord<sizeof(SavedState)>(path, [&](const uint8_t* bytes, size_t size) {
-    if (!decodeReadingState(bytes, size, &state)) return false;
-    if (legacy) *legacy = size != sizeof(state);
-    return true;
-  });
-}
-
-RecordStatus checkState(const char* path) {
-  SavedState state{};
-  return readState(path, state);
-}
-
-RecordStatus readStateWithBackup(const char* path, SavedState& state, bool* needsRewrite = nullptr) {
-  const auto primary = readState(path, state, needsRewrite);
-  // A read failure says nothing about the primary's contents. Falling back
-  // to an older page here could overwrite the newer one on the next save.
-  if (primary == RecordStatus::Valid || primary == RecordStatus::IoError) return primary;
-  if (needsRewrite) *needsRewrite = true;
-  char backup[64];
-  const int n = snprintf(backup, sizeof(backup), "%s.bak", path);
-  if (n <= 0 || static_cast<size_t>(n) >= sizeof(backup)) return RecordStatus::IoError;
-  const auto fallback = readState(backup, state);
-  return fallback == RecordStatus::Missing ? primary : fallback;
-}
-
-// Before the first pet save, Continue is the only record linking pending
-// progress to the card. An I/O failure must leave both pending saves intact.
-enum class StateLoad { Matched, Unmatched, IoError };
-StateLoad loadState() {
-  SavedState onCard{};
-  bool rewrite = false;
-  const auto status = readStateWithBackup(STATE_PATH, onCard, &rewrite);
-  if (status == RecordStatus::IoError) return StateLoad::IoError;
-  const bool found = status == RecordStatus::Valid;
-  const bool matches = saved.path[0] && saved.checksum == onCard.checksum;
-  // A remount after a failed close can reload an older page. Keep the
-  // pending page only if the last successful save is still on the card.
-  if (positionSave == PositionSave::Pending && matches && card.exists(saved.path)) {
-    if (found) return StateLoad::Matched;
-    // Both checksums start at zero before the first successful save. Retry
-    // only with the same book paths and no existing record to overwrite.
-    if (status == RecordStatus::Missing &&
-        (!pendingArchive.path[0] || card.exists(pendingArchive.path))) return StateLoad::Unmatched;
-  }
-  saved = onCard;
-  pendingArchive = {};
-  positionSave = found && rewrite ? PositionSave::RewriteOnResume : PositionSave::Clean;
-  return found && matches ? StateLoad::Matched : StateLoad::Unmatched;
-}
-
-void positionPath(const char* bookPath, char (&path)[48]) {
-  snprintf(path, sizeof(path), "%s/%08lx.dat", POSITIONS_DIR,
-           static_cast<unsigned long>(bookIdFor(bookPath)));
-}
-
-bool flushPositionArchive() {
-  if (!pendingArchive.path[0]) return true;
-  char path[48];
-  positionPath(pendingArchive.path, path);
-  pendingArchive.checksum = readingStateChecksum(&pendingArchive, offsetof(SavedState, checksum));
-  if ((!card.exists(POSITIONS_DIR) && !card.mkdir(POSITIONS_DIR, true)) ||
-      !writeAtomic(card, path, &pendingArchive, sizeof(pendingArchive), checkState)) {
-    Serial.printf("[reader] could not save the previous book's position\n");
-    return false;
-  }
-  pendingArchive = {};
-  return true;
-}
-
 bool decodeSettings(const uint8_t* bytes, size_t size, SavedSettings& candidate) {
   if (size == sizeof(candidate)) {
     memcpy(&candidate, bytes, size);
     if (candidate.version != SETTINGS_VERSION ||
-        candidate.checksum != checksum(&candidate, offsetof(SavedSettings, checksum))) return false;
+        candidate.checksum != recordChecksum(&candidate, offsetof(SavedSettings, checksum))) return false;
   } else {
     struct LegacySettings { uint32_t magic, version, language, textSize, checksum; } legacy{};
     if (size != sizeof(legacy)) return false;
     memcpy(&legacy, bytes, size);
-    if (legacy.version != 2 || legacy.checksum != checksum(&legacy, offsetof(LegacySettings, checksum))) return false;
+    if (legacy.version != 2 || legacy.checksum != recordChecksum(&legacy, offsetof(LegacySettings, checksum))) return false;
     candidate = {};
     candidate.magic = legacy.magic;
     candidate.language = legacy.language;
@@ -636,30 +544,36 @@ bool decodeSettings(const uint8_t* bytes, size_t size, SavedSettings& candidate)
          candidate.typeface < static_cast<uint32_t>(TextReader::Typeface::Count);
 }
 
-RecordStatus readSettings(const char* path, SavedSettings& candidate) {
-  return readRecord<sizeof(SavedSettings)>(path, [&](const uint8_t* bytes, size_t size) {
+RecordStatus readSettings(SDCardManager& card, const char* path, SavedSettings& candidate) {
+  return readRecord<sizeof(SavedSettings)>(card, path, [&](const uint8_t* bytes, size_t size) {
     return decodeSettings(bytes, size, candidate);
   });
 }
 
-RecordStatus checkSettings(const char* path) {
+RecordStatus checkSettings(SDCardManager& card, const char* path) {
   SavedSettings candidate{};
-  return readSettings(path, candidate);
+  return readSettings(card, path, candidate);
 }
 
 bool loadSettings() {
   SavedSettings candidate{};
-  auto status = readSettings(SETTINGS_PATH, candidate);
+  auto status = readSettings(card, SETTINGS_PATH, candidate);
   if (status == RecordStatus::Missing || status == RecordStatus::Invalid) {
-    status = readSettings("/.pagepet/settings.dat.bak", candidate);
+    status = readSettings(card, "/.pagepet/settings.dat.bak", candidate);
   }
   // Keep reading with the current style, but don't let a partial edit
   // overwrite preferences we couldn't load from this card.
   if (status == RecordStatus::IoError) return false;
-  if (status != RecordStatus::Valid) return card.exists("/.pagepet");
-  language = static_cast<strings::Language>(candidate.language);
-  textSize = static_cast<TextReader::TextSize>(candidate.textSize);
-  typeface = static_cast<TextReader::Typeface>(candidate.typeface);
+  if (status == RecordStatus::Valid) {
+    language = static_cast<strings::Language>(candidate.language);
+    textSize = static_cast<TextReader::TextSize>(candidate.textSize);
+    typeface = static_cast<TextReader::Typeface>(candidate.typeface);
+  } else {
+    if (!card.exists("/.pagepet")) return false;
+    language = strings::Language::English;
+    textSize = TextReader::TextSize::Standard;
+    typeface = TextReader::Typeface::Sans;
+  }
   readingStyleUnsaved = false;
   return true;
 }
@@ -672,7 +586,7 @@ bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSiz
   value.language = static_cast<uint32_t>(newLanguage);
   value.textSize = static_cast<uint32_t>(newTextSize);
   value.typeface = static_cast<uint32_t>(newTypeface);
-  value.checksum = checksum(&value, offsetof(SavedSettings, checksum));
+  value.checksum = recordChecksum(&value, offsetof(SavedSettings, checksum));
   if (!writeAtomic(card, SETTINGS_PATH, &value, sizeof(value), checkSettings)) return false;
   language = newLanguage;
   textSize = newTextSize;
@@ -681,34 +595,8 @@ bool saveSettings(strings::Language newLanguage, TextReader::TextSize newTextSiz
   return true;
 }
 
-void rememberReadingPosition() {
-  if (positionSave != PositionSave::RewriteOnResume &&
-      saved.characterOffset == reader.characterOffset() && saved.spine == reader.spine() &&
-      strcmp(saved.path, reader.path()) == 0) return;
-  positionSave = PositionSave::Pending;
-  saved.magic = STATE_MAGIC;
-  saved.version = STATE_VERSION;
-  saved.characterOffset = reader.characterOffset();
-  saved.spine = reader.spine();
-  snprintf(saved.path, sizeof(saved.path), "%s", reader.path());
-}
-
 void saveState(bool force = false) {
-  // Only a rendered book page becomes pending. Sleep can retry a failed
-  // write from any screen without saving a footnote or migrating an unread book.
-  if (positionSave != PositionSave::Pending || !cardReady || !saved.path[0]) return;
-  if (!force && millis() - lastStateWriteMs < 15000) return;
-  // Continue may still be the only durable copy of the previous position.
-  if (!flushPositionArchive()) return;
-  // Keep saved.checksum tied to the on-card record until the rename succeeds.
-  const uint32_t previousChecksum = saved.checksum;
-  saved.checksum = readingStateChecksum(&saved, offsetof(SavedState, checksum));
-  if (writeAtomic(card, STATE_PATH, &saved, sizeof(saved), checkState)) {
-    positionSave = PositionSave::Clean;
-    lastStateWriteMs = millis();
-  } else {
-    saved.checksum = previousChecksum;
-  }
+  if (cardReady) positions.save(card, force);
 }
 
 bool petSavePending() { return pet.dirty() || petJournalDirty; }
@@ -721,11 +609,11 @@ bool decodePet(const uint8_t* bytes, size_t size, bool apply) {
   DailyGoal storedGoal;
   uint32_t crc;
   if (size == PET_BASE_BYTES) {
-    crc = checksum(bytes, size);
+    crc = recordChecksum(bytes, size);
   } else {
     const size_t payload = size - sizeof(uint32_t);
     memcpy(&crc, bytes + payload, sizeof(crc));
-    if (crc != checksum(bytes, payload)) return false;
+    if (crc != recordChecksum(bytes, payload)) return false;
     memcpy(journal, bytes + PET_BASE_BYTES, payload - PET_BASE_BYTES);
     if (size >= PET_GOAL_JOURNAL_BYTES) {
       storedGoal = {static_cast<uint16_t>(journal[3]), static_cast<uint16_t>(journal[3] >> 16), journal[4]};
@@ -765,21 +653,21 @@ bool decodePet(const uint8_t* bytes, size_t size, bool apply) {
   return true;
 }
 
-RecordStatus readPet(const char* path, bool apply) {
-  return readRecord<PET_BYTES>(path, [apply](const uint8_t* bytes, size_t size) {
+RecordStatus readPet(SDCardManager& card, const char* path, bool apply) {
+  return readRecord<PET_BYTES>(card, path, [apply](const uint8_t* bytes, size_t size) {
     return decodePet(bytes, size, apply);
   });
 }
 
-RecordStatus checkPet(const char* path) { return readPet(path, false); }
+RecordStatus checkPet(SDCardManager& card, const char* path) { return readPet(card, path, false); }
 
 bool loadPet(bool sameReadingRecord) {
   // Keep pending rewards in RAM until the card's journal can be identified.
   // An I/O error on the primary must not roll progress back to a stale backup.
-  const auto primary = readPet(PET_PATH, true);
+  const auto primary = readPet(card, PET_PATH, true);
   if (primary == RecordStatus::Valid) return true;
   if (primary == RecordStatus::IoError) return false;
-  const auto backup = readPet(PET_BACKUP_PATH, true);
+  const auto backup = readPet(card, PET_BACKUP_PATH, true);
   if (backup == RecordStatus::Valid) return true;
   if (backup == RecordStatus::IoError || !card.exists("/.pagepet")) return false;
   if (primary == RecordStatus::Missing && backup == RecordStatus::Missing &&
@@ -811,7 +699,7 @@ bool savePet() {
                               seenAccessories, lastBookPath, lastBookFingerprint, shelfCount, legacyRewards};
   static_assert(PET_BASE_BYTES + sizeof(journal) + sizeof(uint32_t) == PET_BYTES);
   memcpy(bytes + PET_BASE_BYTES, journal, sizeof(journal));
-  const uint32_t crc = checksum(bytes, PET_BYTES - sizeof(uint32_t));
+  const uint32_t crc = recordChecksum(bytes, PET_BYTES - sizeof(uint32_t));
   memcpy(bytes + PET_BYTES - sizeof(crc), &crc, sizeof(crc));
   if (!writeAtomic(card, PET_PATH, bytes, sizeof(bytes), checkPet)) return false;
   petRecordSize = sizeof(bytes);
@@ -869,14 +757,14 @@ bool mountCard() {
     return false;
   }
   settingsReady = loadSettings();
-  const auto state = loadState();
-  if (state == StateLoad::IoError) {
+  const auto state = positions.load(card);
+  if (state == ReadingPositions::Load::IoError) {
     mountError = strings::Text::PositionReadError;
     cardReady = false;
     card.shutdown();
     return false;
   }
-  petJournalReady = loadPet(state == StateLoad::Matched);
+  petJournalReady = loadPet(state == ReadingPositions::Load::Matched);
   savePet();  // Retry a pending journal without blocking reading.
   selection = canResume() ? ResumeItem : LibraryItem;
   return true;
@@ -889,34 +777,15 @@ void openBook(const char* path, uint32_t started, const char* action) {
     showError(uiText(strings::Text::OpenError));
     return;
   }
-  const SavedState previous = saved;
-  const bool switching = strcmp(previous.path, absolute) != 0;
-  uint32_t offset = previous.characterOffset;
-  uint32_t spine = previous.spine;
-  if (switching && strcmp(pendingArchive.path, absolute) == 0) {
-    offset = pendingArchive.characterOffset;
-    spine = pendingArchive.spine;
-  } else if (switching) {
-    // Make room before opening a third book. A failed open or render must
-    // leave both positions available for Retry or a return to reading.
-    if (!flushPositionArchive()) {
-      showError(uiText(strings::Text::PositionError), absolute);
-      return;
-    }
-    char path[48];
-    positionPath(absolute, path);
-    SavedState position{};
-    const auto status = readStateWithBackup(path, position);
-    if (status == RecordStatus::IoError) {
-      showError(uiText(strings::Text::PositionReadError), absolute);
-      return;
-    }
-    const bool found = status == RecordStatus::Valid && strcmp(position.path, absolute) == 0;
-    offset = found ? position.characterOffset : 0;
-    spine = found ? position.spine : 0;
+  ReadingPositions::Location location;
+  const auto result = positions.lookup(card, absolute, location);
+  if (result != ReadingPositions::Lookup::Ready) {
+    showError(uiText(result == ReadingPositions::Lookup::ReadError ? strings::Text::PositionReadError
+                                                                 : strings::Text::PositionError), absolute);
+    return;
   }
-  if (!reader.open(card, display, absolute, offset, display.getDisplayHeight(), display.getDisplayWidth(),
-                   textSize, spine, typeface)) {
+  if (!reader.open(card, display, absolute, location.character, display.getDisplayHeight(),
+                   display.getDisplayWidth(), textSize, location.spine, typeface)) {
     const auto status = reader.status();
     const auto key = status == freeink::book::BookStatus::Encrypted ? strings::Text::EncryptedBook
                    : status == freeink::book::BookStatus::OutOfMemory ? strings::Text::BookTooComplex
@@ -932,8 +801,6 @@ void openBook(const char* path, uint32_t started, const char* action) {
     showError(uiText(strings::Text::PageError), failedPath);
     return;
   }
-  // The new page is visible now, so the previous book can take the spare slot.
-  if (switching) pendingArchive = previous;
   if (!petJournalReady) syncPet();
   if (petJournalReady) {
     pet.beginSession(millis());
@@ -1223,8 +1090,6 @@ void resumeBook() {
 
 void retryError() {
   const uint32_t started = millis();
-  // A failed first save may leave no Continue record to reload.
-  const SavedState position = saved;
   reader.close();
   card.shutdown();
   if (!mountCard()) {
@@ -1234,10 +1099,6 @@ void retryError() {
   if (errorIsLibrary) {
     openLibrary();
   } else {
-    if (!saved.path[0] && strcmp(position.path, errorPath) == 0) {
-      saved = position;
-      positionSave = PositionSave::RewriteOnResume;
-    }
     openBook(errorPath, started, "retry");
   }
 }
@@ -1737,7 +1598,7 @@ void setup() {
   input.begin();
   reader.setRenderCallback([] {
     if (screen == Screen::Reading) {
-      rememberReadingPosition();
+      positions.remember(reader.path(), reader.characterOffset(), reader.spine());
       if (reader.isEpub()) {
         char location[96];
         snprintf(location, sizeof(location), uiText(strings::Text::EpubLocation),

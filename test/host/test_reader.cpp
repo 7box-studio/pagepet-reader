@@ -29,7 +29,7 @@ static void noParts() {
 static void states() {
   assert(isBookPath("/a.EpUb") && isBookPath("/a.TXT") && !isBookPath("/a.epub.zip") && !isBookPath(nullptr));
   ReadingState value{READING_STATE_MAGIC, READING_STATE_VERSION, 1567, 7, "/book.epub", 0};
-  value.checksum = readingStateChecksum(&value, offsetof(ReadingState, checksum));
+  value.checksum = recordChecksum(&value, offsetof(ReadingState, checksum));
   ReadingState decoded{};
   assert(decodeReadingState(&value, sizeof(value), &decoded));
   assert(decoded.spine == 7 && decoded.characterOffset == 1567);
@@ -37,7 +37,7 @@ static void states() {
   assert(!decodeReadingState(&value, sizeof(value), &decoded));
   struct Legacy { uint32_t magic, version, character; char path[128]; uint32_t checksum; };
   Legacy old{READING_STATE_MAGIC, 1, 9876, "/plain.txt", 0};
-  old.checksum = readingStateChecksum(&old, offsetof(Legacy, checksum));
+  old.checksum = recordChecksum(&old, offsetof(Legacy, checksum));
   assert(decodeReadingState(&old, sizeof(old), &decoded));
   assert(decoded.spine == 0 && decoded.characterOffset == 9876 && decoded.version == 2);
   assert(!decodeReadingState(&old, sizeof(old) - 1, &decoded));

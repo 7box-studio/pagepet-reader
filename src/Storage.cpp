@@ -139,6 +139,13 @@ bool SdCache::endWrite() {
   return renamed;
 }
 
+uint32_t recordChecksum(const void* data, size_t size) {
+  uint32_t hash = 2166136261u;
+  const auto* bytes = static_cast<const uint8_t*>(data);
+  for (size_t i = 0; i < size; ++i) hash = (hash ^ bytes[i]) * 16777619u;
+  return hash;
+}
+
 bool writeAtomic(SDCardManager& card, const char* path, const void* data, size_t size, CheckRecord check) {
   char temp[96];
   char backup[96];
@@ -156,7 +163,7 @@ bool writeAtomic(SDCardManager& card, const char* path, const void* data, size_t
   if (rotate && card.exists(backup)) {
     // The backup may be the only readable copy. Keep it until the new
     // primary is in place, and leave both files alone on a read error.
-    const auto status = check(path);
+    const auto status = check(card, path);
     if (status == RecordStatus::IoError || status == RecordStatus::Missing) return false;
     rotate = status == RecordStatus::Valid;
     if (!card.remove(rotate ? backup : path)) return false;
