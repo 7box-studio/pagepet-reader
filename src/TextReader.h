@@ -114,6 +114,7 @@ class TextReader {
   uint32_t noteFirstPage_ = 0;
   bool inNote_ = false;
   bool epub_ = false;
+  bool reusedCache_ = false;
   bool buildShown_ = false;
   void (*buildCallback_)() = nullptr;
   void (*renderCallback_)() = nullptr;

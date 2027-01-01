@@ -195,6 +195,18 @@ def test_page_index_recovery(binary):
                 check_page("restart back")
                 press("back restart")
 
+            # A damaged run count can exhaust the page arena before the
+            # decoder reaches the end of the blob. Retry must rebuild it.
+            damaged = bytearray(original)
+            blob, = struct.unpack_from("<I", original, index + 8 * source["page"])
+            struct.pack_into("<H", damaged, blob + 4, 0xffff)
+            cache.write_bytes(damaged)
+            assert press("back")[0]["screen"] == "error"
+            assert record.read_bytes() == saved
+            check_page("ok")
+            check_page("restart back")
+            press("back restart")
+
             # A plausible but wrong next offset still disagrees with the page blob.
             damaged = bytearray(original)
             entry = index + 8 * (source["page"] + 1) + 4

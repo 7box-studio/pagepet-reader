@@ -195,7 +195,8 @@ bool TextReader::readIndex(size_t bytes) {
 }
 
 bool TextReader::prepareCache(freeink::FreeInkDisplay& display, uint32_t chapter, const char* noteHref) {
-  if (readIndex()) return true;
+  reusedCache_ = readIndex();
+  if (reusedCache_) return true;
   if (status_ == BookStatus::OutOfMemory) return false;
   cacheReader_ = PageCacheReader{};
   indexArena_.init(nullptr, 0);
@@ -521,7 +522,11 @@ bool TextReader::readPage(Page& page) {
   if (status_ != BookStatus::Ok) {
     // A valid footer can still surround a damaged page blob. Retrying must
     // rebuild it instead of repeatedly accepting the same broken index.
-    if (status_ == BookStatus::Stale) cache_.remove(cacheName_);
+    // Corrupt record counts can exhaust the fixed decode arena before
+    // bounds checks run. Keep fresh builds if the page really is too large.
+    if (status_ == BookStatus::Stale || (reusedCache_ && status_ == BookStatus::OutOfMemory)) {
+      cache_.remove(cacheName_);
+    }
     return false;
   }
   return true;
