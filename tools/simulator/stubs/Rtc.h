@@ -36,11 +36,13 @@ class Rtc {
   }
 
   bool set(const DateTime& date) {
+    if (ignoreWrites) return true;  // Simulate a successful bus transfer with stale readback.
     char clock[32];
     snprintf(clock, sizeof(clock), "%04u-%02u-%02uT%02u:%02u",
              date.year, date.month, date.day, date.hour, date.minute);
     return setenv("PAGEPET_SIM_CLOCK", clock, 1) == 0;
   }
+  bool ignoreWrites = false;
 };
 
 }  // namespace freeink

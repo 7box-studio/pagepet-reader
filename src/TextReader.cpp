@@ -139,10 +139,17 @@ bool TextReader::loadCatalog() {
   return status_ == BookStatus::Ok && catalog_.spineCount() > 0;
 }
 
+bool TextReader::canRebuildCache() {
+  if (cache_.readIssue() == SdCache::ReadIssue::SizeError) status_ = BookStatus::IoError;
+  if (status_ == BookStatus::IoError && cache_.readIssue() == SdCache::ReadIssue::InvalidOffset) {
+    status_ = BookStatus::Stale;
+  }
+  return status_ != BookStatus::OutOfMemory && status_ != BookStatus::IoError;
+}
+
 bool TextReader::prepareCatalog(freeink::FreeInkDisplay& display) {
   if (loadCatalog()) return true;
-  // A valid catalog exceeding the device budget will not improve on rebuild.
-  if (status_ == BookStatus::OutOfMemory) return false;
+  if (!canRebuildCache()) return false;
   catalog_ = BookCatalog{};
   catalogArena_.init(nullptr, 0);
   catalogMemory_.reset();
@@ -197,7 +204,7 @@ bool TextReader::readIndex(size_t bytes) {
 bool TextReader::prepareCache(freeink::FreeInkDisplay& display, uint32_t chapter, const char* noteHref) {
   reusedCache_ = readIndex();
   if (reusedCache_) return true;
-  if (status_ == BookStatus::OutOfMemory) return false;
+  if (!canRebuildCache()) return false;
   cacheReader_ = PageCacheReader{};
   indexArena_.init(nullptr, 0);
   indexMemory_.reset();
@@ -427,7 +434,7 @@ TextReader::JumpResult TextReader::openNote(freeink::FreeInkDisplay& display, si
     }
     return JumpResult::Missing;
   }
-  if (!seekPage(offset)) return JumpResult::Error;
+  if (!seekAnchor(offset)) return JumpResult::Error;
   character_ = cacheReader_.charStart(page_);
   noteFirstPage_ = page_;
   inNote_ = true;
@@ -507,13 +514,22 @@ TextReader::JumpResult TextReader::jumpToContents(freeink::FreeInkDisplay& displ
     return JumpResult::Missing;
   }
   if (item.hasFragment) {
-    if (!seekPage(offset)) return JumpResult::Error;
+    if (!seekAnchor(offset)) return JumpResult::Error;
   } else {
     page_ = 0;
   }
   character_ = offset;
   progressPage_ += 2;
   return JumpResult::Opened;
+}
+
+bool TextReader::seekAnchor(uint32_t offset) {
+  // Unlike an old save after a book edit, an anchor comes from this
+  // exact layout. Clamping a corrupt one would silently save the last page.
+  if (offset <= cacheReader_.totalChars()) return seekPage(offset);
+  status_ = BookStatus::Stale;
+  cache_.remove(cacheName_);
+  return false;
 }
 
 bool TextReader::seekPage(uint32_t character) {

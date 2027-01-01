@@ -21,12 +21,14 @@ class SdBookSource final : public freeink::book::BookSource {
 
 class SdCache final : public freeink::book::CacheStorage {
  public:
+  enum class ReadIssue : uint8_t { None, SizeError, InvalidOffset };
   bool open(SDCardManager& card, uint32_t bookId);
   void close();
   void abortWrite();
   bool exists(const char* name) override;
   bool remove(const char* name) override;
   int64_t fileSize(const char* name) override;
+  ReadIssue readIssue() const { return readIssue_; }
   int32_t readAt(const char* name, uint32_t offset, void* dst, uint32_t len) override;
   bool beginWrite(const char* name) override;
   bool write(const void* data, uint32_t len) override;
@@ -43,6 +45,7 @@ class SdCache final : public freeink::book::CacheStorage {
   FsFile output_;
   FsFile input_;
   char inputPath_[96]{};
+  ReadIssue readIssue_ = ReadIssue::None;
 };
 
 uint32_t bookIdFor(const char* path);

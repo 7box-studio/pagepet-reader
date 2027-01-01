@@ -14,8 +14,9 @@ uint32_t bookIdFor(const char* path) {
 bool SdBookSource::open(SDCardManager& card, const char* path) {
   close();
   file_ = card.open(path, O_RDONLY);
-  if (!file_) return false;
+  if (!file_ || file_.isDirectory()) { close(); return false; }
   length_ = file_.size();
+  if (file_.getError()) { close(); return false; }
   return true;
 }
 
@@ -54,6 +55,7 @@ void SdCache::close() {
   abortWrite();
   if (input_) input_.close();
   inputPath_[0] = '\0';
+  readIssue_ = ReadIssue::None;
   card_ = nullptr;
 }
 
@@ -92,13 +94,30 @@ bool SdCache::openInput(const char* name) {
 }
 
 int64_t SdCache::fileSize(const char* name) {
-  return openInput(name) ? static_cast<int64_t>(input_.size()) : -1;
+  // The SDK treats both a negative size and a short file as a cache
+  // miss. Remember an SD failure so a warm open won't overwrite the file.
+  readIssue_ = ReadIssue::None;
+  if (!openInput(name)) {
+    if (exists(name)) readIssue_ = ReadIssue::SizeError;
+    return -1;
+  }
+  const auto bytes = input_.size();
+  if (input_.isDirectory() || input_.getError()) {
+    readIssue_ = ReadIssue::SizeError;
+    return -1;
+  }
+  return static_cast<int64_t>(bytes);
 }
 
 int32_t SdCache::readAt(const char* name, uint32_t offset, void* dst, uint32_t len) {
   if (len > INT32_MAX || !openInput(name)) return -1;
-  if (!input_.seekSet(offset)) return -1;
-  return input_.read(dst, len);
+  const int32_t got = input_.seekSet(offset) ? input_.read(dst, len) : -1;
+  // The SDK also reports IoError for a catalog table beyond EOF. Check
+  // the file length only on failure, keeping ordinary page turns cheap.
+  if (got <= 0 && len && offset >= input_.size() && !input_.getError()) {
+    readIssue_ = ReadIssue::InvalidOffset;
+  }
+  return got;
 }
 
 bool SdCache::beginWrite(const char* name) {

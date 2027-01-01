@@ -63,6 +63,7 @@ class TextReader {
   static constexpr size_t LAYOUT_BYTES = 60 * 1024;
   static constexpr size_t IMAGE_BYTES = 96 * 1024;
   bool prepareCatalog(freeink::FreeInkDisplay& display);
+  bool canRebuildCache();
   bool loadCatalog();
   bool prepareCache(freeink::FreeInkDisplay& display, uint32_t chapter, const char* noteHref);
   bool openChapter(freeink::FreeInkDisplay& display, uint32_t spine, uint32_t character,
@@ -70,6 +71,7 @@ class TextReader {
   bool restorePage(freeink::FreeInkDisplay& display, uint32_t spine, uint32_t page,
                    uint32_t character);
   bool seekPage(uint32_t character);
+  bool seekAnchor(uint32_t offset);
   freeink::book::BookStatus decodePage(uint32_t index, freeink::book::Page& page);
   bool readPage(freeink::book::Page& page);
   void collectNotes(const freeink::book::Page& page);

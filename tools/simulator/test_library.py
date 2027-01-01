@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Folder navigation and bounded list paging through the real firmware UI."""
 from pathlib import Path
+import os
 import shutil
 import tempfile
 
@@ -106,7 +107,7 @@ def test_resume_folder(binary):
 
 
 def main():
-    binary = Path(".cache/simulator/pagepet-simulator").resolve()
+    binary = Path(os.environ.get("PAGEPET_SIM_BINARY", ".cache/simulator/pagepet-simulator")).resolve()
     test_focus_retry(binary)
     test_resume_folder(binary)
     with tempfile.TemporaryDirectory(prefix="pagepet-folders-") as folder:

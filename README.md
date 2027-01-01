@@ -96,6 +96,8 @@ If you see **Could not read position**, check the microSD card and press **Retry
 
 When opening a chapter, the reader rebuilds its page index if character offsets go backwards or exceed the chapter length. If the saved position falls inside a cached page, the reader also checks where the next page starts. If the index disagrees with the cached pages when resuming or turning a page, press **Retry** to rebuild the cache and return to the last displayed page.
 
+If a cached EPUB link points past the end of a chapter or note, **Retry** returns to the source page. Follow the link again to try the rebuilt layout. A temporary error reading the catalog or page index leaves the existing cache in place.
+
 On each TXT open, the reader scans the file in 1 KiB chunks to detect edits even when its name, size and timestamp stay the same. A matching cache skips layout. Ordinary turns read only the cached pages.
 
 The small-memory profile uses a 112 KiB temporary build buffer, a catalog capped at 64 KiB, and 20 KiB for the current page. The chapter index starts at 4 KiB. If it does not fit, the reader releases that buffer and retries with 32 KiB. Builds also borrow the existing framebuffer; build and reading buffers do not coexist. PNG/JPEG images use a separate temporary 96 KiB budget only on illustrated pages; images exceeding available memory or using unsupported formats may be omitted. XML/image library allocations and system memory are additional to these arena budgets. Oversized catalogs or chapters fail through the retry/Home screen. DRM, embedded fonts, full browser CSS, and fixed-layout fidelity are not supported yet. The contents list uses the EPUB navigation document or NCX and reads up to eight rows at a time from the SD catalog. It opens near the current reading position and wraps long section titles. If a book has multiple sections and no table of contents, the reading menu offers a numbered section list. The running header shows the section and page within it. Superscript links can open notes in the same or a separate XHTML file. Sleep and restart resume the source page, and viewing notes does not advance PagePet.
@@ -186,7 +188,7 @@ By default, two sample books, nested examples under `Books/`, and persistent sim
 
 The selected folder acts as a writable SD card: caches, reading positions and settings are stored in its `.pagepet/` directory. Use a dedicated copy of your books if you want isolated test data. The simulator does not execute the ESP32 firmware binary, reproduce physical e-ink refresh/ghosting, measure ESP32 heap limits or predict battery life.
 
-For a windowless PNG snapshot, use `./tools/simulate.sh --snapshot /tmp/pagepet-home.png`. Run `python3 tools/simulator/test.py` and `python3 tools/simulator/test_library.py` after building for button-driven application checks (EPUB/TXT, saved settings/positions, sleep/reset, card retry, PagePet, nested folders, long lists and path limits), in addition to the reader integration tests above.
+For a windowless PNG snapshot, use `./tools/simulate.sh --snapshot /tmp/pagepet-home.png`. Run `make -f tools/simulator/Makefile check` to build the simulator and run both button-driven test suites without Tk. They cover EPUB/TXT, settings, saved positions, sleep, power loss, card replacement, cache recovery, PagePet and library navigation. Add `PAGEPET_SANITIZE=1` to run with AddressSanitizer and UBSan in a separate build directory.
 
 ## Community and license
 

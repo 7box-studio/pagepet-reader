@@ -13,7 +13,7 @@ includes=(-Itest/host/stubs -Isrc -Iinclude -I"$sdk/include" -I"$sdk/third_party
 objects=()
 reader_sanitize_flags=()
 if [[ ${PAGEPET_SANITIZE:-0} == 1 ]]; then
-  reader_sanitize_flags=(-fsanitize=address,undefined)
+  reader_sanitize_flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 fi
 for vendor in miniz_impl expat_xmlparse expat_xmlrole expat_xmltok unibreak_impl pngle_impl tjpgd_impl; do
   cc -O1 -g -std=c99 "${reader_sanitize_flags[@]}" "${includes[@]}" -c "$sdk/src/vendor/$vendor.c" -o "$reader_test_dir/$vendor.o"

@@ -126,6 +126,14 @@ int main(int argc, char** argv) {
   assert(display.pixels != oldPixels);
   reader.close();
 
+  // A failed size lookup must never look like a successful empty TXT import.
+  const auto beforeSizeError = display.loans;
+  hostsd::failedSize = hostsd::root / "plain.txt";
+  assert(!open("/plain.txt") && reader.status() == Status::IoError);
+  hostsd::failedSize.clear();
+  fs::create_directory(hostsd::root / "folder.txt");
+  assert(!open("/folder.txt") && reader.status() == Status::IoError);
+  assert(display.loans == beforeSizeError);
   assert(open("/plain.txt"));
   assert(reader.spineCount() == 1 && reader.pageCount() > 5);
   const uint32_t txtReads = hostsd::sourceReads;

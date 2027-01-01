@@ -144,6 +144,8 @@ int main(int argc, char** argv) {
   }
   hostsd::root = std::filesystem::canonical(argv[1]);
   hostsd::online = std::getenv("PAGEPET_SIM_CARD_OFF") == nullptr;
+  // The display stub returns nullptr while its framebuffer is unavailable.
+  display.lent = std::getenv("PAGEPET_SIM_NO_FRAMEBUFFER") != nullptr;
   if (const char* battery = std::getenv("PAGEPET_SIM_BATTERY")) {
     if (std::string(battery) == "unknown") {
       hostbattery::sample.percentageKnown = false;
@@ -185,6 +187,8 @@ int main(int argc, char** argv) {
     else if (command == "allow-writes") hostsd::writeBudget = -1;
     else if (command == "fail-part-rename") hostsd::failPartRename = true;
     else if (command == "allow-part-rename") hostsd::failPartRename = false;
+    else if (command == "ignore-clock-writes") petRtc.ignoreWrites = true;
+    else if (command == "allow-clock-writes") petRtc.ignoreWrites = false;
     else if (command == "advance") hostMillis += 30000;
     else if (command.rfind("clock ", 0) == 0) {
       setenv("PAGEPET_SIM_CLOCK", command.c_str() + 6, 1);

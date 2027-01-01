@@ -213,7 +213,7 @@ def main():
         def choose_card(self):
             selected = filedialog.askdirectory(title="Папка вместо microSD", initialdir=self.card)
             if selected:
-                self.backend.close()
+                self.backend.close(check=False)
                 self.card = Path(selected).resolve()
                 self.folder.set(str(self.card))
                 self.backend = Backend(args.binary, self.card)
@@ -268,7 +268,7 @@ def main():
 
         def close(self):
             self.closing = True
-            self.backend.close()
+            self.backend.close(check=False)
             self.root.destroy()
 
     try:

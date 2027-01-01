@@ -80,6 +80,8 @@ With the card removed, press Confirm twice on the reading or library error scree
 
 Turn a page within 15 seconds of opening a book, remove the card and press Back. Reinsert the same card and retry until Library opens. Sleep from Library, wake and resume. Check that the last displayed page survived. Repeat with a return to Home before sleep.
 
+On two test cards, put the same book at the same path. Start with a saved position on the first card and an empty `.pagepet` directory on the second. Turn a page, remove the first card, trigger a read error and press Back. Insert the second card and sleep without pressing Confirm. Check that no position or PagePet journal was written to the second card. After waking, open the book there and check that it starts at the beginning.
+
 On a disposable card with a fresh `.pagepet` directory, create an empty file named `.pagepet/positions` to block per-book saves. Read into two books, switch between them and check both positions and the warning in Library and on Home. Try a third book and verify Retry and Home. Power down with the fault still present, remove the blocking file and check that Continue reading still opens the first book at its last saved page.
 
 On a test card, copy `state.dat`, `settings.dat` and `pet.dat` to their respective `.dat.bak` files with the device off. Truncate the originals. Verify the saved page, language and PagePet progress after boot. Interrupt the next save and verify recovery again. After a successful save, check that the updated record loads without a backup. Repeat for a book under `.pagepet/positions/` by switching between two books.
@@ -107,6 +109,8 @@ Test every path on both controller variants. Record any difference before changi
 ## PagePet calendar
 
 Set local time from PagePet → Reading calendar → Clock. Read four credited pages and sleep. After waking, read one more and check that the day is marked complete. Repeat across midnight and a month boundary, then skip a day and check that the current streak expires. At 250 credited pages, equip the reading lantern and power-cycle the reader to verify the item and calendar marks persist. Check that the calendar prompts for a date when the RTC reports invalid time.
+
+Change only the minutes in Clock, save, then reopen the editor and verify the time. If the clock reports a write failure, check that the edited values stay in the form for another attempt.
 
 Set the daily goal to three pages and restart. Check that the current day still uses its original goal and that the calendar applies the new goal at the next local midnight.
 

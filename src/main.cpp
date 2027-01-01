@@ -1070,6 +1070,19 @@ void applyReadingStyle() {
   }
 }
 
+void turnReadingPage(bool forward) {
+  const uint32_t started = millis();
+  const auto move = forward ? reader.next(display) : reader.previous(display);
+  if (move == TextReader::Move::End) return;
+  if (move == TextReader::Move::Error || !reader.render(display, forward ? "next" : "previous", started)) {
+    saveState(true);
+    showError(uiText(strings::Text::PageError), reader.path());
+    return;
+  }
+  petRenderedPage();
+  saveState();
+}
+
 void closeBook() {
   saveState(true);
   syncPet();
@@ -1640,7 +1653,9 @@ void loop() {
   }
   if (screen == Screen::Home) {
     if (!cardReady) {
-      if (input.wasReleased(InputManager::BTN_CONFIRM)) {
+      // setup() also leaves the card unmounted if the display failed.
+      // In that case only the power button above should be active.
+      if (input.wasReleased(InputManager::BTN_CONFIRM) && display.getFrameBuffer()) {
         mountCard();
         drawHome();
       }
@@ -1725,29 +1740,9 @@ void loop() {
         openSettings(Screen::Reading);
       }
     } else if (previousReleased()) {
-      const uint32_t started = millis();
-      const auto move = reader.previous(display);
-      if (move == TextReader::Move::Moved && reader.render(display, "previous", started)) {
-        petRenderedPage();
-      } else if (move != TextReader::Move::End) {
-        saveState(true);
-        showError(uiText(strings::Text::PageError), reader.path());
-      }
-      saveState();
+      turnReadingPage(false);
     } else if (nextReleased()) {
-      const uint32_t started = millis();
-      const auto move = reader.next(display);
-      if (move == TextReader::Move::Error) {
-        saveState(true);
-        showError(uiText(strings::Text::PageError), reader.path());
-      } else if (move == TextReader::Move::Moved) {
-        if (reader.render(display, "next", started)) petRenderedPage();
-        else {
-          saveState(true);
-          showError(uiText(strings::Text::PageError), reader.path());
-        }
-        saveState();
-      }
+      turnReadingPage(true);
     }
   } else if (screen == Screen::ReadingMenu) {
     if (input.wasReleased(InputManager::BTN_BACK)) {
@@ -1922,7 +1917,11 @@ void loop() {
       } else {
         const int32_t day = petCalendar::civilDay(pendingDate);
         pendingDate.weekday = (petCalendar::weekday(day) + 1) % 7;
-        if (petRtc.set(pendingDate) && petDay(pendingDate) == day) {
+        // Keep the edited values available for Retry if the RTC returns
+        // stale or invalid fields, including a previous time on the same day.
+        petCalendar::Date verified{};
+        if (petRtc.set(pendingDate) && petDay(verified) == day &&
+            verified.hour == pendingDate.hour && verified.minute == pendingDate.minute) {
           calendarPastMonth = -1;
           returnFromClock();
         } else drawPetClock(true);

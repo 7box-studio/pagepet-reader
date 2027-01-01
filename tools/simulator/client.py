@@ -4,6 +4,7 @@ from pathlib import Path
 import queue
 import struct
 import subprocess
+import sys
 import threading
 import time
 import zlib
@@ -73,7 +74,7 @@ class Backend:
             if not event[0]["busy"]:
                 return event
 
-    def close(self):
+    def close(self, *, check=True):
         if self.closed:
             return
         self.closed = True
@@ -92,6 +93,17 @@ class Backend:
         self._log_thread.join(timeout=2)
         for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
             stream.close()
+        # Sanitizers can report a failure only when the backend exits.
+        # Preserve the original exception if a check already failed.
+        if check and self.process.returncode and sys.exc_info()[0] is None:
+            messages = []
+            try:
+                while True:
+                    messages.append(self.logs.get_nowait())
+            except queue.Empty:
+                pass
+            detail = "\n".join(messages[-40:])
+            raise RuntimeError(f"Процесс симулятора завершился с кодом {self.process.returncode}\n{detail}")
 
     def send_quit(self):
         self.process.stdin.write(b"quit\n")

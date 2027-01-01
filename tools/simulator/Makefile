@@ -1,5 +1,9 @@
 # A native build of the firmware UI and reading engine; no ESP32 toolchain.
 .DEFAULT_GOAL := all
+ifeq ($(PAGEPET_SANITIZE),1)
+SIM_BUILD ?= .cache/simulator-sanitize
+SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+endif
 SIM_BUILD ?= .cache/simulator
 CXX ?= c++
 CC ?= cc
@@ -25,18 +29,22 @@ VENDORS := miniz_impl expat_xmlparse expat_xmlrole expat_xmltok unibreak_impl pn
 OBJECTS := $(addprefix $(SIM_BUILD)/obj/,$(SOURCES:.cpp=.o)) \
   $(addprefix $(SIM_BUILD)/obj/$(SDK)/src/vendor/,$(addsuffix .o,$(VENDORS)))
 
-.PHONY: all
+.PHONY: all check
 all: $(SIM_BUILD)/pagepet-simulator
 
+check: $(SIM_BUILD)/pagepet-simulator
+	PAGEPET_SIM_BINARY="$<" python3 tools/simulator/test.py
+	PAGEPET_SIM_BINARY="$<" python3 tools/simulator/test_library.py
+
 $(SIM_BUILD)/pagepet-simulator: $(OBJECTS)
-	$(CXX) $(OBJECTS) -o $@
+	$(CXX) $(SANITIZE) $(OBJECTS) -o $@
 
 $(SIM_BUILD)/obj/%.o: %.cpp tools/simulator/Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SANITIZE) -c $< -o $@
 
 $(SIM_BUILD)/obj/%.o: %.c tools/simulator/Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZE) -c $< -o $@
 
 -include $(OBJECTS:.o=.d)

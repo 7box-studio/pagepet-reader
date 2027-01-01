@@ -25,6 +25,23 @@ def active_sprite(frame):
     return b"".join(bitmap[row * 66 + 17:row * 66 + 49] for row in range(70, 326))
 
 
+def test_missing_framebuffer(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-no-display-") as folder:
+        card = Path(folder)
+        backend = Backend(binary, card, env=dict(os.environ, PAGEPET_SIM_NO_FRAMEBUFFER="1"))
+        try:
+            backend.ready()
+            for command in ("ok", "ok", "down", "back"):
+                backend.send(command)
+                state, _ = backend.ready()
+                assert state["screen"] == "home" and state["refreshes"] == 0
+                assert not (card / ".pagepet").exists()
+            backend.send("power")
+            assert backend.ready()[0]["sleeping"]
+        finally:
+            backend.close()
+
+
 def test_position_writes(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-position-") as folder:
         card = Path(folder)
@@ -202,7 +219,8 @@ def test_card_change(binary):
             assert not press("restart")["card"]
             assert press("card-on ok ok")["screen"] == "library"
             assert press("ok down")["page"] == 1
-            assert press("power-loss back")["page"] == 0  # last committed page
+            committed = press("power-loss back")
+            assert committed["screen"] == "reading" and committed["page"] == 0
         finally:
             backend.close()
 
@@ -706,16 +724,101 @@ def test_notes_at_book_edges(binary):
             backend.close()
 
 
+def install_navigation_book(card):
+    bundle = card / "benchmark.zip"
+    generator = Path(__file__).resolve().parents[1] / "make_x3_benchmark_card.py"
+    subprocess.run([sys.executable, str(generator), str(bundle)], check=True)
+    with ZipFile(bundle) as archive:
+        name = "07-contents-and-notes.epub"
+        (card / name).write_bytes(archive.read("Books/Проверка X3/" + name))
+
+
+def test_epub_cache_failures(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-epub-cache-") as folder:
+        card = Path(folder)
+        install_navigation_book(card)
+        backend = Backend(binary, card)
+        try:
+            backend.ready()
+
+            def press(commands):
+                for command in commands.split():
+                    backend.send(command)
+                    state, _ = backend.ready()
+                return state
+
+            source = press("ok ok")
+            assert source["chapter"] == 1 and source["page"] == 0
+            assert press("ok ok")["screen"] == "note"
+            press("back power power")
+            record = card / ".pagepet/state.dat"
+            saved = record.read_bytes()
+            cache, = (card / ".pagepet/cache").iterdir()
+            chapter, = cache.glob("s0001-*.fibp")
+            note, = cache.glob("n*.fibp")
+
+            # Bad anchor positions used to jump silently to the last page.
+            for path, commands in ((note, "ok ok"), (chapter, "ok down down ok down ok")):
+                original = path.read_bytes()
+                damaged = bytearray(original)
+                anchors, count = struct.unpack_from("<II", original, len(original) - 16)
+                assert count > 0
+                for index in range(count):
+                    struct.pack_into("<I", damaged, anchors + 8 * index + 4, 0xffffffff)
+                path.write_bytes(damaged)
+                assert press("back")["screen"] == "reading"
+                failed = press(commands)
+                assert failed["screen"] == "error", (path.name, failed["screen"], failed["character"])
+                assert not path.exists() and record.read_bytes() == saved
+                restored = press("ok")
+                assert restored["screen"] == "reading" and restored["character"] == source["character"]
+                assert restored["petPages"] == source["petPages"]
+                jumped = press(commands)
+                assert jumped["screen"] == ("note" if path == note else "reading")
+                assert path.read_bytes() == original
+                if path == note:
+                    press("back power power")
+                else:
+                    assert 0 < jumped["character"] < 0xffffffff
+                    resumed = press("power-loss back")
+                    assert resumed["screen"] == "reading"
+                    for field in ("chapter", "page", "character"):
+                        assert resumed[field] == jumped[field]
+
+            # An I/O failure during a warm open should leave the cache alone.
+            press("power power")
+            for path in (chapter, cache / "catalog.fibc"):
+                for fail, allow in (("fail-size", "allow-size"), ("fail-read", "allow-reads")):
+                    os.utime(path, (1000000000, 1000000000))
+                    stamp = path.stat().st_mtime_ns
+                    backend.send(f"{fail} {path.relative_to(card)}")
+                    backend.ready()
+                    failed = press("back")
+                    assert failed["screen"] == "error" and failed["builds"] == 0
+                    restored = press(f"{allow} ok")
+                    assert restored["screen"] == "reading" and restored["builds"] == 0
+                    assert path.stat().st_mtime_ns == stamp
+                    press("power power")
+
+            # A table outside the catalog file is corruption, not a transient
+            # SD read error. Rebuild it once instead of looping on Retry.
+            catalog = cache / "catalog.fibc"
+            original = catalog.read_bytes()
+            damaged = bytearray(original)
+            assert damaged[-4:] == b"FIBC"
+            struct.pack_into("<I", damaged, len(damaged) - 84 + 11 * 4, len(damaged) + 1)  # spineRecordsOff
+            catalog.write_bytes(damaged)
+            rebuilt = press("back")
+            assert rebuilt["screen"] == "reading" and rebuilt["builds"] == 1
+            assert catalog.read_bytes() == original
+        finally:
+            backend.close()
+
+
 def test_reflow_near_chapter_end(binary):
     with tempfile.TemporaryDirectory(prefix="pagepet-reflow-") as folder:
         card = Path(folder)
-        bundle = card / "benchmark.zip"
-        generator = Path(__file__).resolve().parents[1] / "make_x3_benchmark_card.py"
-        subprocess.run([sys.executable, str(generator), str(bundle)], check=True)
-        with ZipFile(bundle) as archive:
-            name = "07-contents-and-notes.epub"
-            (card / name).write_bytes(archive.read("Books/Проверка X3/" + name))
-
+        install_navigation_book(card)
         backend = Backend(binary, card)
         try:
             backend.ready()
@@ -899,6 +1002,30 @@ def test_contents(binary):
             actions.append(action)
         assert actions == ["open", "render", "contents", "next", "next", "previous", "previous",
                            "resume", "reflow", "reflow", "resume", "contents", "contents", "open", "open"], actions
+
+
+def test_clock_readback(binary):
+    with tempfile.TemporaryDirectory(prefix="pagepet-clock-") as folder:
+        backend = Backend(binary, Path(folder), env=dict(os.environ, PAGEPET_SIM_CLOCK="2028-02-29T15:30"))
+        try:
+            backend.ready()
+
+            def press(commands):
+                for command in commands.split():
+                    backend.send(command)
+                    state, frame = backend.ready()
+                return state, frame
+
+            assert press("up ok up ok")[0]["screen"] == "pet-clock"
+            # Change only the minute. A matching date is not enough to
+            # confirm the edit, and a failed readback must preserve the draft.
+            _, preview = press("ok ok ok ok up")
+            failed, warning = press("ignore-clock-writes ok")
+            assert failed["screen"] == "pet-clock" and warning != preview
+            assert press("allow-clock-writes ok")[0]["screen"] == "device-settings"
+            assert press("ok ok ok ok ok")[1] == preview
+        finally:
+            backend.close()
 
 
 def test_pet_calendar(binary):
@@ -1679,7 +1806,7 @@ def test_finished_shelf(binary):
 
 
 def main():
-    binary = Path(".cache/simulator/pagepet-simulator").resolve()
+    binary = Path(os.environ.get("PAGEPET_SIM_BINARY", ".cache/simulator/pagepet-simulator")).resolve()
     with tempfile.TemporaryDirectory(prefix="pagepet-simulator-") as folder:
         card = Path(folder)
         ensure_demo(card)
@@ -1904,6 +2031,7 @@ def main():
             assert state["screen"] == "companion"  # empty library is navigable
         finally:
             backend.close()
+    test_missing_framebuffer(binary)
     test_position_writes(binary)
     test_card_change(binary)
     test_page_index_recovery(binary)
@@ -1913,8 +2041,10 @@ def main():
     test_position_archive_retry(binary)
     test_footnotes(binary)
     test_notes_at_book_edges(binary)
+    test_epub_cache_failures(binary)
     test_reflow_near_chapter_end(binary)
     test_contents(binary)
+    test_clock_readback(binary)
     test_pet_calendar(binary)
     test_pet_progress(binary)
     test_pet_card_retry(binary)
